@@ -45,6 +45,7 @@ body.playing #hud{display:flex}
 #ler.on{display:block;animation:lerin .35s ease-out}@keyframes lerin{from{opacity:0;translate:-50% 8px}}
 #hint2{position:fixed;left:50%;top:24%;translate:-50% 0;z-index:7;max-width:min(620px,84vw);text-align:center;font:italic 500 clamp(19px,2.6vw,27px)/1.25 'Cormorant Garamond',serif;letter-spacing:.02em;text-shadow:0 2px 18px rgba(0,0,0,.7);opacity:0;transition:opacity .9s;pointer-events:none}
 #hint2.on{opacity:1}
+#vgn{position:fixed;inset:0;z-index:3;pointer-events:none;background:radial-gradient(ellipse 78% 88% at 50% 50%,rgba(0,0,0,0) 52%,rgba(2,4,8,.26) 82%,rgba(2,4,8,.52) 100%)}
 #vign{position:fixed;inset:0;z-index:4;pointer-events:none;opacity:0;background:radial-gradient(ellipse at 50% 50%,rgba(0,0,0,0) 42%,rgba(90,0,6,.55) 78%,rgba(40,0,0,.85) 100%)}
 #paper{position:fixed;inset:0;z-index:22;display:none;align-items:center;justify-content:center;flex-direction:column;gap:14px;background:rgba(6,8,10,.62);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
 #paper.on{display:flex;animation:pin .45s ease-out}@keyframes pin{from{opacity:0}}
@@ -128,7 +129,7 @@ body.playing #plist{display:flex}body.dead #plist{opacity:.3}
 <div id="ctrl"><div id="joy"><div id="knob"></div></div><button id="runb" class="btn ui">CORRER</button><button id="jumpb" class="btn ui">PULAR</button><div class="hint">ARRASTE À DIREITA PRA OLHAR</div><button id="fireb" class="btn ui" aria-label="Atirar"><svg viewBox="0 0 40 40" width="34" height="34"><circle cx="20" cy="20" r="11" fill="none" stroke="currentColor" stroke-width="2"/><path d="M20 3v9M20 28v9M3 20h9M28 20h9" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="20" cy="20" r="2.2" fill="currentColor"/></svg><span>ATIRAR</span></button><button id="reloadb" class="btn ui" aria-label="Recarregar"><svg viewBox="0 0 40 40" width="24" height="24"><path d="M31 14a12 12 0 1 0 2 9" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><path d="M33 6v9h-9" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div id="ammo"><i class="sh"></i><i class="sh"></i><b id="ammoN">6</b></div></div>
 <div id="mira"></div><div id="fala"></div><button id="pegar" class="btn ui">PEGAR</button>
 <div id="toast"></div>
-<div id="vign"></div>
+<div id="vgn"></div><div id="vign"></div>
 <div id="hud"><b id="nN">0</b><span>/ 5 BILHETES</span></div>
 <div id="hp"><i></i><i></i><i></i></div>
 <canvas id="bloodS"></canvas><canvas id="bloodV"></canvas><div id="rflash"></div><div id="black"></div>
@@ -162,11 +163,7 @@ body.playing #plist{display:flex}body.dead #plist{opacity:.3}
 <script type="module">
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
@@ -185,16 +182,33 @@ function fbm(x, z, o = 4, s = 0) { let t = 0, a = .5, f = 1, n = 0; for (let i =
 const mk = (w, h = w) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
 const RW = mulberry32(151226); // o mundo é sempre o mesmo
 
+/* ---------- cor de filme: ACES + contraste + saturação, aplicada no fim de cada material (sem passe extra) ---------- */
+const GRADE = { sat: 1.14, con: 1.1, toe: .006, sh: [.86, .95, 1.07], hi: [1.04, 1.01, .95] };
+if (TEST) { const g = new URLSearchParams(location.search).get('grade'); if (g) g.split(',').map(Number).forEach((v, i) => { const k = ['sat', 'con', 'toe'][i]; if (k && !isNaN(v)) GRADE[k] = v; }); }
+{ const f = v => (+v).toFixed(4), v3 = a => `vec3(${a.map(f).join(',')})`, TM = THREE.ShaderChunk.tonemapping_pars_fragment, OLD = 'vec3 CustomToneMapping( vec3 color ) { return color; }';
+  if (TM.indexOf(OLD) < 0) console.warn('tonemapping chunk mudou');
+  THREE.ShaderChunk.tonemapping_pars_fragment = TM.replace(OLD, `vec3 CustomToneMapping( vec3 color ) {
+    float l0 = dot( color, vec3( .2126, .7152, .0722 ) ) * toneMappingExposure;
+    color = max( mix( vec3( dot( color, vec3( .2126, .7152, .0722 ) ) ), color, ${f(GRADE.sat)} ), 0. );
+    color *= mix( ${v3(GRADE.sh)}, ${v3(GRADE.hi)}, smoothstep( .0, .32, l0 ) );
+    color = ACESFilmicToneMapping( color );
+    vec3 p = sqrt( color );
+    p = clamp( ( p - .5 ) * ${f(GRADE.con)} + .5, 0., 1. );
+    color = p * p;
+    return max( color - ${f(GRADE.toe)}, 0. ) / ${f(1 - GRADE.toe)};
+  }`); }
+
 /* ---------- renderizador ---------- */
-const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+const EXPO = 1.06, ENV_BOOST = 2.1, FOG_C = new THREE.Color(0x56616b), FOG_D = .0122, FOG_FAR = 2.35 / FOG_D; // névoa azul-chumbo (não mais cinza-claro)
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', stencil: false });
 renderer.setPixelRatio(1); renderer.setSize(innerWidth, innerHeight);
-renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.08;
+renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.CustomToneMapping; renderer.toneMappingExposure = EXPO;
 renderer.domElement.id = 'c3d'; document.body.prepend(renderer.domElement);
 const maxAniso = renderer.capabilities.getMaxAnisotropy();
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(66, innerWidth / innerHeight, .08, 800);
-const FOG_C = new THREE.Color(0x8a949e), FOG_D = .0128;
-scene.fog = new THREE.FogExp2(FOG_C, FOG_D); scene.background = FOG_C.clone();
+// o three passa a cor da névoa em sRGB quando desenha direto na tela: compensa pra ela bater com o céu e o capim
+scene.fog = new THREE.FogExp2(new THREE.Color().setRGB(FOG_C.r, FOG_C.g, FOG_C.b, THREE.SRGBColorSpace), FOG_D); scene.background = FOG_C.clone();
 
 /* ---------- clima (estado compartilhado pelos shaders) ---------- */
 const WX = { flashT0: -99, thunderT: -99, lockRain: false, ending: false, clear: 0, rain: .7, target: .7, nextT: 14, gust: 0, gustAmt: 0, gustV: 0, gustTo: 0, gustHold: 0, gustOff: 0, gOff: 0, wdir: new THREE.Vector2(1, 0), wavePh: 0, leafPh: 0, treePh: 0, gustT: 8, gustDir: new THREE.Vector2(1, .3).normalize(), wind: new THREE.Vector2(1.2, .5), flash: 0, flashKeys: [], nextBolt: 6, sndT: 0 };
@@ -356,30 +370,42 @@ const terrain = (() => {
       float tkG = 0.; if (min(vTrUv.x, vTrUv.y) > .003 && max(vTrUv.x, vTrUv.y) < .997) tkG = smoothstep(.05, .9, texture2D(tTr, vTrUv).r) * (1. - wetG);
       float lumG = dot(diffuseColor.rgb, vec3(.3, .59, .11)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.05, .075, .024) * clamp(lumG / .012, .6, 1.5), tkG * .75); roughnessFactor = mix(roughnessFactor, .55, tkG * .6);`);
   };
-  const mesh = new THREE.Mesh(g, m); scene.add(mesh); return mesh;
+  // corta a malha grande em pedaços de ~90 m: o three.js já descarta os que estão fora da câmera
+  const SEG = 330, V = SEG + 1, CH = 33, A = g.attributes, out = [];
+  for (let cj = 0; cj < SEG; cj += CH) for (let ci = 0; ci < SEG; ci += CH) {
+    const w = Math.min(CH, SEG - ci), h = Math.min(CH, SEG - cj), vw = w + 1, vh = h + 1, cg = new THREE.BufferGeometry();
+    for (const [nm, sz] of [['position', 3], ['normal', 3], ['uv', 2], ['color', 3]]) { const src = A[nm].array, dst = new Float32Array(vw * vh * sz);
+      for (let j = 0; j < vh; j++) for (let i = 0; i < vw; i++) { const si = ((cj + j) * V + ci + i) * sz, di = (j * vw + i) * sz; for (let q = 0; q < sz; q++) dst[di + q] = src[si + q]; }
+      cg.setAttribute(nm, new THREE.BufferAttribute(dst, sz)); }
+    const idx = []; for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const a = j * vw + i, b = a + vw, c = b + 1, d = a + 1; idx.push(a, b, d, b, c, d); }
+    cg.setIndex(idx); cg.computeBoundingSphere();
+    const cm = new THREE.Mesh(cg, m); cm.matrixAutoUpdate = false; scene.add(cm); out.push(cm);
+  }
+  g.dispose(); return out;
 })();
+function updateTerrainCull() { const cp = camera.position; for (const c of terrain) { const b = c.geometry.boundingSphere; c.visible = Math.hypot(b.center.x - cp.x, b.center.z - cp.z) - b.radius < FOG_FAR; } }
 
 /* =========================================================
    CÉU NUBLADO com relâmpago aceso DENTRO das nuvens
    ========================================================= */
-const skyU = { uTime: U.time, uFlash: { value: 0 }, uFlashDir: { value: new THREE.Vector3(0, .4, -1).normalize() }, uHor: { value: FOG_C.clone() }, uRain: { value: .7 } };
+const skyU = { uTime: U.time, uFlash: { value: 0 }, uFlashDir: { value: new THREE.Vector3(0, .4, -1).normalize() }, uHor: { value: FOG_C.clone() }, uRain: { value: .7 }, uBoost: { value: 1 } };
 const skyMat = new THREE.ShaderMaterial({
   uniforms: skyU, side: THREE.BackSide, depthWrite: false,
-  vertexShader: `varying vec3 vD; void main(){ vD = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.); gl_Position = p.xyww; }`,
-  fragmentShader: `uniform float uTime, uFlash, uRain; uniform vec3 uFlashDir, uHor; varying vec3 vD;
+  vertexShader: `varying vec3 vD; void main(){ vD = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.); gl_Position = p.xyww; gl_Position.z *= .99999; }`, // um fio antes do fundo: passa no teste de profundidade só onde nada foi desenhado
+  fragmentShader: `uniform float uTime, uFlash, uRain, uBoost; uniform vec3 uFlashDir, uHor; varying vec3 vD;
   float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
   float fbm(vec2 p){ float s = 0., a = .5; for (int i = 0; i < 6; i++){ s += a * n(p); p = p * 2.03 + vec2(1.7, 9.2); a *= .5; } return s; }
   void main(){
     vec3 d = normalize(vD); float y = max(d.y, 0.);
-    vec3 top = vec3(.105, .115, .135), mid = vec3(.2, .215, .24);
+    vec3 top = vec3(.032, .038, .05), mid = vec3(.075, .088, .105);
     vec3 col = mix(uHor, mid, smoothstep(0., .14, y)); col = mix(col, top, smoothstep(.14, .8, y));
     vec2 uv = d.xz / (d.y + .085) * 1.15;
     vec2 drift = vec2(uTime * .006, uTime * .0025);
     float c1 = fbm(uv * .55 + drift), c2 = fbm(uv * 1.6 - drift * 1.7 + 4.), c3 = fbm(uv * 4.2 + drift * 2.5);
     float dens = smoothstep(.28, .75, c1 * .72 + c2 * .38 + c3 * .12);
     float under = smoothstep(.35, .9, c2 * .7 + c3 * .4);
-    vec3 cLight = vec3(.27, .29, .32), cDark = vec3(.075, .08, .092);
+    vec3 cLight = vec3(.15, .165, .19), cDark = vec3(.018, .021, .028);
     vec3 cc = mix(cLight, cDark, under * .85);
     float k = smoothstep(.0, .22, y);
     col = mix(col, cc, dens * k * .92);
@@ -393,22 +419,26 @@ const skyMat = new THREE.ShaderMaterial({
     col += vec3(.72, .8, 1.) * uFlash * lit * smoothstep(-.04, .15, d.y);
     col += vec3(.5, .55, .66) * uFlash * .06;
     if (d.y < 0.) col = uHor;
-    gl_FragColor = vec4(col, 1.);
+    gl_FragColor = vec4(col * uBoost, 1.);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
   }`
 });
-const sky = new THREE.Mesh(new THREE.SphereGeometry(500, 48, 28), skyMat); sky.renderOrder = -10; sky.frustumCulled = false; scene.add(sky);
+const sky = new THREE.Mesh(new THREE.SphereGeometry(500, 48, 28), skyMat); sky.renderOrder = 10; sky.frustumCulled = false; scene.add(sky); // por último entre os opacos: o shader das nuvens só roda no céu que aparece
 function buildEnv() {
   const pm = new THREE.PMREMGenerator(renderer), es = new THREE.Scene();
   es.add(new THREE.Mesh(new THREE.SphereGeometry(10, 32, 20), skyMat));
   const eg = new THREE.Mesh(new THREE.CircleGeometry(9, 32), new THREE.MeshBasicMaterial({ color: 0x3e4a30 })); eg.rotation.x = -Math.PI / 2; eg.position.y = -.4; es.add(eg);
-  const old = scene.environment; scene.environment = pm.fromScene(es, .04).texture; if (old) old.dispose(); pm.dispose();
+  skyU.uBoost.value = ENV_BOOST; const old = scene.environment; scene.environment = pm.fromScene(es, .04).texture; skyU.uBoost.value = 1; if (old) old.dispose(); pm.dispose();
 }
 buildEnv();
 
 /* ---------- luz de dia nublado ---------- */
-const hemi = new THREE.HemisphereLight(0xb9c4cf, 0x3a4630, 1.55); scene.add(hemi);
-const sun = new THREE.DirectionalLight(0xdfe6ee, .55); sun.position.set(-30, 80, 20); scene.add(sun);
-const flashL = new THREE.DirectionalLight(0xd0e2ff, 0); scene.add(flashL, flashL.target);
+const HEMI_I = 1.5, SUN_I = .58, SUN_C = new THREE.Color(0xc9d6e6), SUN_P = new THREE.Vector3(-30, 80, 20);
+const hemi = new THREE.HemisphereLight(0xaab8c8, 0x263020, HEMI_I); scene.add(hemi);
+const sun = new THREE.DirectionalLight(SUN_C, SUN_I); sun.position.copy(SUN_P); scene.add(sun);
+// o clarão do raio vai NA MESMA luz do céu (uma luz a menos em cada pixel); flashL fica só como referência de direção
+const flashL = new THREE.DirectionalLight(0xd0e2ff, 0); const FLASH_C = new THREE.Color(0xd0e2ff), _c1 = new THREE.Color();
 
 /* =========================================================
    ÁRVORES PROCEDURAIS: tronco com raízes, galhos curvos,
@@ -451,9 +481,9 @@ function skeleton(sp, seed) {
 function barkGeometry(sk, lod) {
   const geos = [], tmpC = new THREE.Color(), moss = new THREE.Color(0x5b6b3a);
   for (const b of sk.br) {
-    if (lod && b.lvl >= 3) continue;
-    const radial = lod ? [8, 5, 4, 3, 3][b.lvl] : [14, 9, 6, 4, 3][b.lvl], curve = new THREE.CatmullRomCurve3(b.pts), L = curve.getLength();
-    const segs = Math.max(2, Math.ceil(L / (b.lvl === 0 ? .22 : .32) / (lod ? 2 : 1))), frames = curve.computeFrenetFrames(segs, false);
+    if (lod && b.lvl >= (lod > 1 ? 2 : 3)) continue;
+    const radial = lod > 1 ? [5, 3, 3][b.lvl] : lod ? [8, 5, 4, 3, 3][b.lvl] : [14, 9, 6, 4, 3][b.lvl], curve = new THREE.CatmullRomCurve3(b.pts), L = curve.getLength();
+    const segs = Math.max(2, Math.ceil(L / (b.lvl === 0 ? .22 : .32) / (lod > 1 ? 5 : lod ? 2 : 1))), frames = curve.computeFrenetFrames(segs, false);
     const pos = [], nor = [], uv = [], col = [], idx = [], uRep = Math.max(1, Math.round(2 * Math.PI * b.r0 / .45));
     for (let i = 0; i <= segs; i++) {
       const t = i / segs, c = curve.getPointAt(t), N = frames.normals[i], Bn = frames.binormals[i], r = b.r0 + (b.r1 - b.r0) * Math.pow(t, .85);
@@ -478,8 +508,8 @@ function leafGeometry(sk, lod) {
   const dists = sk.lv.map(l => l.p.distanceTo(center)).sort((a, b) => a - b), radius = Math.max(.5, dists[Math.floor(dists.length * .9)]);
   const pos = [], nor = [], uv = [], col = [], idx = []; let vi = 0;
   for (const L of sk.lv) {
-    if (lod && L.r > .55) continue;
-    const s = L.s * (lod ? 1.45 : 1), out = L.p.clone().sub(center), dd = clamp(out.length() / radius, 0, 1.2); out.normalize();
+    if (lod && L.r > (lod > 1 ? .24 : .55)) continue;
+    const s = L.s * (lod > 1 ? 2.05 : lod ? 1.45 : 1), out = L.p.clone().sub(center), dd = clamp(out.length() / radius, 0, 1.2); out.normalize();
     const a1 = L.d.clone().addScaledVector(out, .7).normalize(); let side = new THREE.Vector3().crossVectors(a1, out); if (side.lengthSq() < .01) side.set(1, 0, 0); side.normalize();
     const n1 = new THREE.Vector3().crossVectors(side, a1).normalize(), sn = out.clone().add(new THREE.Vector3(0, .45, 0)).normalize();
     const ao = (.38 + .62 * Math.pow(dd, 1.3)) * (.82 + .18 * clamp(out.y + .5, 0, 1)), hv = .9 + L.r * .22;
@@ -575,25 +605,74 @@ function windPatch(m, leaf) {
   m.customProgramCacheKey = () => leaf ? 'leafwind' : 'barkwind';
 }
 windPatch(barkMat, false);
-for (const k of ['larga', 'fina']) { const m = new THREE.MeshStandardMaterial({ map: leafTexs[k], alphaTest: .42, side: THREE.DoubleSide, vertexColors: true, roughness: .82, envMapIntensity: .28 }); windPatch(m, true); leafMats[k] = m; }
+// folha: shader próprio e barato (luz do céu + sol embrulhado + clarão), igual de cor ao PBR mas ~4x mais leve —
+// copa de árvore é camada sobre camada de folha recortada, então cada pixel conta muito no celular
+const LEAF_U = { uSkyC: { value: new THREE.Color() }, uGndC: { value: new THREE.Color() }, uSunC: { value: new THREE.Color() }, uSunDir: { value: new THREE.Vector3(0, 1, 0) } };
+function leafMaterial(tex) {
+  return new THREE.ShaderMaterial({
+    uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), map: { value: tex }, uTime: U.time, uWind: U.wind, uGust: U.gust, uLeafPh: U.leafPh, uTreePh: U.treePh, uFlash: U.flash, ...LEAF_U },
+    side: THREE.DoubleSide, vertexColors: true, fog: true,
+    vertexShader: `#define IS_LEAF
+      uniform float uTime, uGust, uLeafPh, uTreePh; uniform vec2 uWind; varying vec2 vUv; varying vec3 vCol, vN;
+      #include <fog_pars_vertex>
+      void main(){
+        vUv = uv; vCol = color; vec3 transformed = position;
+        ${WIND_GLSL}
+        #ifdef USE_INSTANCING
+          vN = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal);
+        #else
+          vN = normalize(mat3(modelMatrix) * normal);
+        #endif
+        #include <fog_vertex>
+      }`,
+    fragmentShader: `uniform sampler2D map; uniform vec3 uSkyC, uGndC, uSunC, uSunDir; uniform float uFlash; varying vec2 vUv; varying vec3 vCol, vN;
+      #include <fog_pars_fragment>
+      void main(){
+        vec4 t = texture2D(map, vUv); if (t.a < .42) discard;
+        vec3 alb = t.rgb * vCol, N = normalize(vN);
+        vec3 col = alb * (mix(uGndC, uSkyC, N.y * .5 + .5) * .85 + uSunC * (max(dot(N, uSunDir), 0.) * .55 + .45) + .12);
+        gl_FragColor = vec4(col * (1. + uFlash * 1.3), 1.);
+        #include <fog_fragment>
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }` });
+}
+for (const k of ['larga', 'fina']) leafMats[k] = leafMaterial(leafTexs[k]);
+function updateLeafLight() { const k = 1 / Math.PI; LEAF_U.uSkyC.value.copy(hemi.color).multiplyScalar(hemi.intensity * k).addScalar(.05); LEAF_U.uGndC.value.copy(hemi.groundColor).multiplyScalar(hemi.intensity * k).addScalar(.015);
+  LEAF_U.uSunC.value.copy(sun.color).multiplyScalar(sun.intensity * k); LEAF_U.uSunDir.value.copy(sun.position).sub(sun.target.position).normalize(); }
 // gera as espécies (perto e longe) e espalha com instâncias
 const kinds = {};
 for (const [name, sp] of Object.entries(SPECIES)) {
   const list = trees.filter(t => t.kind === name); if (!list.length) continue;
-  const sk = skeleton(sp, 1000 + name.length * 77), mkI = (geo, mat) => { if (!geo) return null; const m = new THREE.InstancedMesh(geo, mat, list.length); m.frustumCulled = false; m.count = 0; scene.add(m); return m; };
-  const k = { list, near: { bark: mkI(barkGeometry(sk, false), barkMat), leaf: mkI(leafGeometry(sk, false), sp.tex ? leafMats[sp.tex] : null) },
-    far: { bark: mkI(barkGeometry(sk, true), barkMat), leaf: mkI(leafGeometry(sk, true), sp.tex ? leafMats[sp.tex] : null) }, trunkR: sp.r };
-  list.forEach(t => { t.y = (Math.max(Math.abs(t.x), Math.abs(t.z)) < WORLD / 2 - 1 ? H(t.x, t.z) : hgen(t.x, t.z)) - .05; t.m = new THREE.Matrix4().compose(new THREE.Vector3(t.x, t.y, t.z), new THREE.Quaternion().setFromAxisAngle(UPV, t.rot), new THREE.Vector3(t.s, t.s * (.92 + RW() * .16), t.s)); t.col = sp.r * t.s + .3; });
+  const sk = skeleton(sp, 1000 + name.length * 77), mkI = (geo, mat) => { if (!geo) return null; const m = new THREE.InstancedMesh(geo, mat, list.length); m.frustumCulled = false; m.count = 0; m.renderOrder = -1; scene.add(m); return m; };
+  const lm = sp.tex ? leafMats[sp.tex] : null;
+  const k = { list, near: { bark: mkI(barkGeometry(sk, 0), barkMat), leaf: mkI(leafGeometry(sk, 0), lm) },
+    far: { bark: mkI(barkGeometry(sk, 1), barkMat), leaf: mkI(leafGeometry(sk, 1), lm) },
+    vfar: { bark: mkI(barkGeometry(sk, 2), barkMat), leaf: mkI(leafGeometry(sk, 2), lm) }, trunkR: sp.r };
+  // esfera que cobre casca + folhas (pra recortar o que está fora da tela)
+  const bs = new THREE.Box3(); for (const m of [k.near.bark, k.near.leaf]) if (m) { m.geometry.computeBoundingBox(); bs.union(m.geometry.boundingBox); }
+  const bsC = bs.getCenter(new THREE.Vector3()), bsR = bs.getSize(new THREE.Vector3()).length() * .5;
+  list.forEach(t => { t.y = (Math.max(Math.abs(t.x), Math.abs(t.z)) < WORLD / 2 - 1 ? H(t.x, t.z) : hgen(t.x, t.z)) - .05; t.m = new THREE.Matrix4().compose(new THREE.Vector3(t.x, t.y, t.z), new THREE.Quaternion().setFromAxisAngle(UPV, t.rot), new THREE.Vector3(t.s, t.s * (.92 + RW() * .16), t.s)); t.col = sp.r * t.s + .3;
+    t.bc = bsC.clone().applyMatrix4(t.m); t.br = bsR * t.s * 1.1 + .8; });
   kinds[name] = k;
 }
-let lodT = 0;
-function updateTreeLOD(force) {
-  lodT -= 1; if (lodT > 0 && !force) return; lodT = 20;
+// a cada quadro: só desenha a árvore que está NA TELA e antes da névoa fechar; perto = detalhada, longe = simples
+const CULL = { fr: new THREE.Frustum(), m: new THREE.Matrix4(), sp: new THREE.Sphere() };
+function cullSetup(cam) { cam.updateMatrixWorld(); CULL.m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); CULL.fr.setFromProjectionMatrix(CULL.m); }
+function inView(c, r) { CULL.sp.center.copy(c); CULL.sp.radius = r; return CULL.fr.intersectsSphere(CULL.sp); }
+function updateTreeLOD() {
+  const cx = camera.position.x, cz = camera.position.z, dN = Q.treeNear, dM = Q.treeMid, dF = Math.min(Q.treeFar, FOG_FAR), rk = Q.refl > 0 ? 1.6 : 1; // com reflexo: folga pra copa que aparece na água
   for (const k of Object.values(kinds)) {
-    let n = 0, f = 0;
-    for (const t of k.list) { const d = Math.hypot(t.x - camera.position.x, t.z - camera.position.z), near = d < Q.treeNear;
-      const tgt = near ? k.near : k.far, i = near ? n++ : f++; if (tgt.bark) tgt.bark.setMatrixAt(i, t.m); if (tgt.leaf) tgt.leaf.setMatrixAt(i, t.m); }
-    for (const [g, c] of [[k.near, n], [k.far, f]]) for (const m of [g.bark, g.leaf]) if (m) { m.count = c; m.instanceMatrix.needsUpdate = true; }
+    let a = 0, b = 0, c = 0; const vis = k.vis || (k.vis = []); vis.length = 0;
+    for (const t of k.list) {
+      const dx = t.x - cx, dz = t.z - cz, d = Math.sqrt(dx * dx + dz * dz);
+      if (d - t.br > dF || !inView(t.bc, t.br * rk)) continue;
+      t.d = d; vis.push(t);
+    }
+    vis.sort((p, q) => p.d - q.d);
+    for (const t of vis) { const d = t.d, g = d < dN ? k.near : d < dM ? k.far : k.vfar, i = d < dN ? a++ : d < dM ? b++ : c++;
+      if (g.bark) g.bark.setMatrixAt(i, t.m); if (g.leaf) g.leaf.setMatrixAt(i, t.m); }
+    for (const [g, n] of [[k.near, a], [k.far, b], [k.vfar, c]]) for (const m of [g.bark, g.leaf]) if (m) { m.count = n; m.visible = n > 0; if (n) m.instanceMatrix.needsUpdate = true; }
   }
 }
 
@@ -1063,9 +1142,18 @@ let swT = 0;
 function update(dt) { swT += dt; for (const B of BUILT) { const dx = B.S.x - camera.position.x, dz = B.S.z - camera.position.z; B.grp.visible = dx * dx + dz * dz < 125 * 125; } for (const s of SWING) { s.o.rotation.x = Math.sin(swT * 1.3 + s.ph) * (.05 + WX.gustAmt * .08); s.o.updateMatrix(); s.o.updateMatrixWorld(true); } }
 return { WALLS, COVERS, PICKUPS, ROOFS, LAMPS, BUILT, collide, wallOcc, wallHit, floorAt, underRoof, update, get GUNSPOT() { return GUNSPOT; }, get DOORGLOW() { return DOORGLOW; } };
 })();
-
-const LAMP_L = CASA.LAMPS.map(l => { const pl = new THREE.PointLight(0xffa24a, 6, 11, 1.6); pl.position.set(l.x, l.y, l.z); scene.add(pl); return pl; });
-const MUZ_L = new THREE.PointLight(0xffc27a, 0, 18, 1.5); MUZ_L.position.set(0, -50, 0); scene.add(MUZ_L);
+// uma luz pontual só na cena (cada luz pesa em todo pixel do chão, das casas e do monstro):
+// ela vai pra lamparina mais perto, ou pro clarão do tiro enquanto ele dura
+const LAMP_L = CASA.LAMPS.map(l => { const pl = new THREE.PointLight(0xffa24a, 6, 11, 1.6); pl.position.set(l.x, l.y, l.z); return pl; });
+const MUZ_L = new THREE.PointLight(0xffc27a, 0, 18, 1.5); MUZ_L.position.set(0, -50, 0);
+const PL = new THREE.PointLight(0xffa24a, 0, 11, 1.6); PL.position.set(0, -50, 0); scene.add(PL);
+function syncPointLight() {
+  let src = null;
+  if (MUZ_L.intensity > .01) src = MUZ_L;
+  else { let bd = 48; for (const l of LAMP_L) { const d = l.position.distanceTo(camera.position); if (d < bd) { bd = d; src = l; } } }
+  if (!src) { PL.intensity = 0; return; }
+  PL.position.copy(src.position); PL.color.copy(src.color); PL.intensity = src.intensity; PL.distance = src.distance; PL.decay = src.decay;
+}
 
 /* =========================================================
    PISADA NO CAPIM: mapa de pisoteio de 96 m em volta do jogador.
@@ -1115,7 +1203,7 @@ function updateTrample(dt) {
 const grassU = {
   uTime: U.time, uWind: U.wind, uGust: U.gust, uFlash: U.flash, uPhase: U.phase, uWDir: U.wdir, tTr: { value: null }, uTrO: { value: new THREE.Vector2() }, uTrS: { value: TR.S }, uCam: { value: new THREE.Vector3() }, uFwd: { value: new THREE.Vector2(0, -1) },
   tH: { value: hTex }, tShade: { value: shadeTex }, uWorld: { value: WORLD }, uWater: { value: WATER },
-  uSky: { value: new THREE.Color(0xa9b6c2) }, uGround: { value: new THREE.Color(0x2c3522) }, uFogC: { value: FOG_C }, uFogD: { value: FOG_D }, uLight: { value: 2.15 }, uWet: { value: 1 }
+  uSky: { value: new THREE.Color(0x9cadc0) }, uGround: { value: new THREE.Color(0x1c2416) }, uFogC: { value: FOG_C }, uFogD: { value: FOG_D }, uLight: { value: 2.05 }, uWet: { value: 1 }
 };
 const GRASS_VS = `
 uniform vec3 uCam; uniform vec2 uFwd, uWind, uWDir, uTrO; uniform float uTile, uFar, uTime, uGust, uWater, uWorld, uPhase, uTrS;
@@ -1131,6 +1219,9 @@ void main(){
   if (uFar > .5) size *= smoothstep(8., 17., dist); else size *= smoothstep(19., 10., dist);
   vec2 dirTo = wxz - uCam.xz;
   if (dist > 2.5 && dot(dirTo, uFwd) < -dist * .42) size = 0.;
+  vec4 cc = projectionMatrix * viewMatrix * vec4(wxz.x, uCam.y - 1.4, wxz.y, 1.);
+  if (dist > 3. && (cc.w < .05 || abs(cc.x) > cc.w * 1.3)) size = 0.;
+  if (size < .001) { gl_Position = vec4(0., 0., 2., 1.); return; }
   vec2 uv = wxz / uWorld + .5;
   vec4 sh = texture2D(tShade, uv);
   float h = texture2D(tH, uv).r, depth = uWater - h;
@@ -1191,6 +1282,8 @@ void main(){
   col *= 1. + uFlash * 1.5;
   float f = 1. - exp(-uFogD * uFogD * vDist * vDist);
   gl_FragColor = vec4(mix(col, uFogC, f), 1.);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
 }`;
 function grassLayer(maxN, tile, far) {
   const segs = far ? 3 : 4, pos = [], idx = [];
@@ -1202,6 +1295,7 @@ function grassLayer(maxN, tile, far) {
   m.frustumCulled = false; scene.add(m); return m;
 }
 const grassNear = grassLayer(95000, 34, false), grassFar = grassLayer(55000, 120, true);
+grassNear.renderOrder = -3; grassFar.renderOrder = -2; // capim primeiro: o chão por baixo dele nem chega a ser pintado
 
 /* ---------- florzinhas do campo ---------- */
 const flowerTex = (() => { const c = mk(256, 64), x = c.getContext('2d'); const cols = [['#f4f2ea', '#e8c64a'], ['#f0d24a', '#b8861e'], ['#c7b2e6', '#f2e6a8'], ['#ffffff', '#f5d36a']];
@@ -1213,6 +1307,8 @@ const flowers = (() => {
   const m = new THREE.ShaderMaterial({ uniforms: { ...grassU, uTile: { value: 30 }, tF: { value: flowerTex } }, side: THREE.DoubleSide, transparent: false,
     vertexShader: `uniform vec3 uCam; uniform vec2 uFwd, uWind, uTrO; uniform float uTile, uTime, uWater, uWorld, uTrS; uniform sampler2D tH, tShade, tTr; attribute vec4 aSeed; varying vec2 vUv; varying float vDist; varying vec3 vWP;
       void main(){ vec2 center = uCam.xz + uFwd * uTile * .22, base = center - uTile * .5, wxz = base + mod(aSeed.xy * uTile - base, uTile); float dist = length(wxz - uCam.xz);
+        vec4 cc = projectionMatrix * viewMatrix * vec4(wxz.x, uCam.y - 1.4, wxz.y, 1.);
+        if (dist > 15. || (dist > 3. && (cc.w < .05 || abs(cc.x) > cc.w * 1.25))) { gl_Position = vec4(0., 0., 2., 1.); return; }
         vec2 uv = wxz / uWorld + .5; vec4 sh = texture2D(tShade, uv); float h = texture2D(tH, uv).r;
         float s = .045 * smoothstep(15., 11., dist) * step(aSeed.z, sh.b * .85) * smoothstep(-.15, .1, h - uWater) * step(.5, sh.a);
         if (s < .002) { gl_Position = vec4(0., 0., 2., 1.); return; }
@@ -1227,16 +1323,26 @@ const flowers = (() => {
         vUv = vec2((floor(aSeed.y * 4.) + position.x * .5 + .5) / 4., position.y * .5); vDist = dist; vWP = wp;
         gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.); }`,
     fragmentShader: `uniform sampler2D tF; uniform vec3 uFogC, uSky; uniform float uFogD, uFlash; varying vec2 vUv; varying float vDist; varying vec3 vWP;
-      void main(){ vec4 c = texture2D(tF, vUv); if (c.a < .5) discard; vec3 col = c.rgb * uSky * .9 * (1. + uFlash * 1.4); float f = 1. - exp(-uFogD * uFogD * vDist * vDist); gl_FragColor = vec4(mix(col, uFogC, f), 1.); }` });
-  const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; scene.add(mesh); return mesh;
+      void main(){ vec4 c = texture2D(tF, vUv); if (c.a < .5) discard; vec3 col = c.rgb * uSky * .9 * (1. + uFlash * 1.4); float f = 1. - exp(-uFogD * uFogD * vDist * vDist); gl_FragColor = vec4(mix(col, uFogC, f), 1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }` });
+  const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = -3; scene.add(mesh); return mesh;
 })();
 
 /* =========================================================
    ÁGUA: açude e poças com reflexo, pingos fazendo anéis
    ========================================================= */
 const waterU = { tRefl: { value: null }, uTM: { value: new THREE.Matrix4() }, uReflOn: { value: 0 }, uTime: U.time, uRain: { value: .7 }, uFlash: U.flash, tH: { value: hTex }, uWorld: { value: WORLD }, uWater: { value: WATER },
-  uFogC: { value: FOG_C }, uFogD: { value: FOG_D }, uSkyTop: { value: new THREE.Color(0x2c3138) }, uSkyHor: { value: FOG_C }, uDeep: { value: new THREE.Color(0x1d1f17) }, uSteps: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, 0, -99, 0)) }, uDbg: { value: 0 } };
-const water = new THREE.Mesh(new THREE.PlaneGeometry(WORLD, WORLD, 1, 1).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+  uFogC: { value: FOG_C }, uFogD: { value: FOG_D }, uSkyTop: { value: new THREE.Color(0x151a21) }, uSkyHor: { value: FOG_C }, uDeep: { value: new THREE.Color(0x1d1f17) }, uSteps: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, 0, -99, 0)) }, uDbg: { value: 0 } };
+// malha só nas baixadas que enchem (antes era um plano de 400 m rodando o shader no pasto inteiro)
+const waterGeo = (() => { const C = 2, half = WORLD / 2, pos = [], idx = []; let v = 0;
+  for (let z = -half; z < half; z += C) for (let x = -half; x < half; x += C) {
+    let lo = 9; for (const [ox, oz] of [[0, 0], [C, 0], [0, C], [C, C], [C / 2, C / 2], [-C / 2, C / 2], [C * 1.5, C / 2], [C / 2, -C / 2], [C / 2, C * 1.5]]) lo = Math.min(lo, H(x + ox, z + oz));
+    if (lo > WATER + .06) continue;
+    pos.push(x, 0, z, x, 0, z + C, x + C, 0, z + C, x + C, 0, z); idx.push(v, v + 1, v + 3, v + 1, v + 2, v + 3); v += 4; }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeBoundingSphere(); return g; })();
+const water = new THREE.Mesh(waterGeo, new THREE.ShaderMaterial({
   uniforms: waterU, transparent: true, depthWrite: true,
   vertexShader: `uniform mat4 uTM; varying vec4 vRUv; varying vec3 vWP; void main(){ vec4 wp = modelMatrix * vec4(position, 1.); vWP = wp.xyz; vRUv = uTM * vec4(position, 1.); gl_Position = projectionMatrix * viewMatrix * wp; }`,
   fragmentShader: `uniform sampler2D tRefl, tH; uniform float uReflOn, uTime, uRain, uFlash, uWorld, uWater, uFogD; uniform vec3 uFogC, uSkyTop, uSkyHor, uDeep; uniform vec4 uSteps[4]; uniform float uDbg; varying vec4 vRUv; varying vec3 vWP;
@@ -1247,7 +1353,11 @@ const water = new THREE.Mesh(new THREE.PlaneGeometry(WORLD, WORLD, 1, 1).rotateX
         s += (sin(d * 34.) * exp(-d * d * 200.) * (1. - tt) * (1. - tt) + exp(-dot(c, c) * 900.) * smoothstep(.12, 0., tt) * 3.) * step(h, uRain); }
       return s; }
     float steps(vec2 p){ float s = 0.; for (int k = 0; k < 4; k++){ vec4 st = uSteps[k]; float age = uTime - st.z; if (age < 0. || age > 2.5) continue; float d = length(p - st.xy) - age * 1.05; s += sin(d * 20.) * exp(-d * d * 26.) * (1. - age / 2.5) * st.w; } return s; }
+    #ifdef WCHEAP
+    float field(vec2 q){ return rip(q * 2.3, uTime) * 1.2 + steps(q) * .9; }
+    #else
     float field(vec2 q){ return rip(q * 2.3, uTime) + rip(q * 3.9 + 3., uTime * 1.13) * .55 + steps(q) * .9; }
+    #endif
     void main(){
       float hT = texture2D(tH, vWP.xz / uWorld + .5).r, depth = uWater - hT;
       if (depth < -.03) discard;
@@ -1267,6 +1377,8 @@ const water = new THREE.Mesh(new THREE.PlaneGeometry(WORLD, WORLD, 1, 1).rotateX
       gl_FragColor = vec4(col, smoothstep(-.03, .04, depth));
       if (uDbg > .5) gl_FragColor = vec4(texture2DProj(tRefl, vRUv).rgb * 3., 1.);
       if (uDbg > 1.5) gl_FragColor = vec4(fract(vRUv.xy / vRUv.w), 0., 1.);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
     }`
 }));
 water.position.y = WATER; water.renderOrder = 2; scene.add(water);
@@ -1290,7 +1402,11 @@ const rainMesh = (() => {
         vec3 wp = p + dir * (position.y * len) + side * position.x * (.0035 + dist * .0006);
         vA = on * smoothstep(30., 5., dist) * smoothstep(1.6, 4., dist) * (.5 + seed.w * .5); vT = position.y;
         gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.); }`,
-    fragmentShader: `uniform float uFlash; varying float vA, vT; void main(){ float a = vA * (.15 + .85 * vT) * .3; if (a < .01) discard; vec3 c = vec3(.58, .63, .7) * (1. + uFlash * 2.5); gl_FragColor = vec4(c * a, a); }` });
+    fragmentShader: `uniform float uFlash; varying float vA, vT; void main(){ float a = vA * (.15 + .85 * vT) * .3; if (a < .01) discard; vec3 c = vec3(.58, .63, .7) * (1. + uFlash * 2.5);
+      #ifdef TONE_MAPPING
+      c = toneMapping(c);
+      #endif
+      c = linearToOutputTexel(vec4(c, 1.)).rgb; gl_FragColor = vec4(c * a, a); }` });
   const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 5; scene.add(mesh); return mesh;
 })();
 // névoa rasteira: só a metade de cima do sprite tem cor, então ele nunca "corta" no chão
@@ -1301,7 +1417,7 @@ const smokeTex = (() => { const c = mk(128), x = c.getContext('2d');
   const h = x.createLinearGradient(0, 0, 128, 0); h.addColorStop(0, 'rgba(0,0,0,0)'); h.addColorStop(.25, 'rgba(0,0,0,1)'); h.addColorStop(.75, 'rgba(0,0,0,1)'); h.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = h; x.fillRect(0, 0, 128, 128);
   return new THREE.CanvasTexture(c); })();
 const mists = [];
-{ const mm = new THREE.SpriteMaterial({ map: smokeTex, color: 0xa3adb7, transparent: true, opacity: .2, depthWrite: false });
+{ const mm = new THREE.SpriteMaterial({ map: smokeTex, color: 0x7d8994, transparent: true, opacity: .2, depthWrite: false });
   for (let i = 0; i < 12; i++) { const sp = new THREE.Sprite(mm.clone()), sc = rnd(10, 22); sp.scale.set(sc * 1.8, sc * .3, 1); sp.position.set(rs() * 40, .8, rs() * 40); sp.renderOrder = 4; scene.add(sp); mists.push({ sp, ph: R() * 7, sc }); }
   WX.mistMat = mm; }
 
@@ -1347,7 +1463,7 @@ class SkyBolt {
           c0.xy += vec2(-d.y, d.x) * aS * uW * aW / uRes * c0.w;
           gl_Position = c0; }`,
       fragmentShader: `uniform vec3 c; varying float vA, vS; void main(){ gl_FragColor = vec4(c, vA * exp(-vS * vS * 4.)); }` });
-    this.glow = new THREE.Mesh(this.g, mat(0x8fa8ff, 1.1, 16)); this.core = new THREE.Mesh(this.g, mat(0xf2f6ff, 9, 2.4)); this.parts = [this.glow, this.core];
+    this.glow = new THREE.Mesh(this.g, mat(0x8fa8ff, .62, 18)); this.core = new THREE.Mesh(this.g, mat(0xf2f6ff, 1.6, 2.6)); this.parts = [this.glow, this.core];
     for (const m of this.parts) { m.frustumCulled = false; m.visible = false; m.renderOrder = -5; scene.add(m); }
     this.t = 1e9; this.dur = 0; this.vis = new Float32Array(n); this.tt = new Float32Array(n); this.pts = null;
   }
@@ -1448,61 +1564,49 @@ function grassStep(vol) { // passo no capim molhado (ruído filtrado)
    QUALIDADE + PÓS (antisserrilhado, cor melancólica, grão)
    ========================================================= */
 const QUAL = {
-  baixo: { name: 'BAIXO', pr: 1, samples: 0, grassN: 26000, grassF: 21000, flowers: 1500, rain: 3000, refl: 0, reflSkip: 2, bloom: false, treeNear: 32 },
-  alto: { name: 'ALTO', pr: 1.3, samples: 2, grassN: 55000, grassF: 40000, flowers: 3200, rain: 6000, refl: .35, reflSkip: 2, bloom: true, treeNear: 46 },
-  ultra: { name: 'ULTRA', pr: 1.7, samples: 4, grassN: 95000, grassF: 55000, flowers: 5000, rain: 9000, refl: .5, reflSkip: 1, bloom: true, treeNear: 64 },
+  baixo: { name: 'BAIXO', pr: 1, grassN: 22000, grassF: 13000, flowers: 1200, rain: 2600, refl: 0, treeNear: 20, treeMid: 46, treeFar: 125, mists: 5 },
+  alto: { name: 'ALTO', pr: 1.35, grassN: 40000, grassF: 24000, flowers: 2600, rain: 4500, refl: 0, treeNear: 28, treeMid: 66, treeFar: 170, mists: 8 },
+  ultra: { name: 'ULTRA', pr: 2, grassN: 95000, grassF: 55000, flowers: 5000, rain: 9000, refl: .5, reflSkip: 1, treeNear: 56, treeMid: 120, treeFar: 230, mists: 12 },
 };
 const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
 const isTouch = matchMedia('(pointer: coarse)').matches;
-let QN = store.get('pst_q'); if (!QUAL[QN]) QN = isTouch ? 'alto' : 'ultra';
+let QN = store.get('pst_q2'); if (!QUAL[QN]) QN = isTouch ? 'alto' : 'ultra';
 let Q = QUAL[QN], dynScale = 1, autoQ = store.get('pst_auto') !== '0', glLost = false;
-const sceneRT = { rt: null, w: 0, h: 0 };
 const VM = { on: false, scene: null, cam: null };
-class ScenePass extends Pass {
-  constructor() { super(); this.needsSwap = false; this.quad = new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: { t: { value: null } }, depthTest: false, depthWrite: false,
-    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: 'uniform sampler2D t; varying vec2 vUv; void main(){ gl_FragColor = texture2D(t, vUv); }' })); }
-  render(r, wb, rb) { r.setRenderTarget(sceneRT.rt); r.clear(); r.render(scene, camera); if (VM.on) { const ac = r.autoClear; r.autoClear = false; r.clearDepth(); r.render(VM.scene, VM.cam); r.autoClear = ac; } this.quad.material.uniforms.t.value = sceneRT.rt.texture; r.setRenderTarget(rb); this.quad.render(r); }
-}
-const composer = new EffectComposer(renderer); composer.addPass(new ScenePass());
-const fxPass = new ShaderPass({ defines: { USE_FXAA: 0 }, uniforms: { tDiffuse: { value: null }, uRes: { value: new THREE.Vector2(1 / 1024, 1 / 512) }, uTime: { value: 0 }, uAsp: { value: 1 }, uFlash: { value: 0 }, uWetLens: { value: 0 }, uGlitch: { value: 0 } },
-  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-  fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 uRes; uniform float uTime, uAsp, uFlash, uGlitch; varying vec2 vUv;
+// GLITCH: só nos quadros de glitch copia a tela já pronta e embaralha (faixas deslocadas, cor separada, linhas vermelhas)
+const GLI = { tex: null, w: 0, h: 0, at: new THREE.Vector2() };
+const glitchQuad = new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: { t: { value: null }, uTime: { value: 0 }, uG: { value: 0 } }, depthTest: false, depthWrite: false, toneMapped: false,
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
+  fragmentShader: `uniform sampler2D t; uniform float uTime, uG; varying vec2 vUv;
     float hs(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
-    vec3 fxaa(vec2 uv){ vec3 nw = texture2D(tDiffuse, uv + vec2(-1., -1.) * uRes).rgb, ne = texture2D(tDiffuse, uv + vec2(1., -1.) * uRes).rgb, sw = texture2D(tDiffuse, uv + vec2(-1., 1.) * uRes).rgb, se = texture2D(tDiffuse, uv + vec2(1., 1.) * uRes).rgb, m = texture2D(tDiffuse, uv).rgb;
-      vec3 L = vec3(.299, .587, .114); float a = dot(nw, L), b = dot(ne, L), c = dot(sw, L), d = dot(se, L), e = dot(m, L), mn = min(e, min(min(a, b), min(c, d))), mx = max(e, max(max(a, b), max(c, d)));
-      vec2 dir = vec2(-((a + b) - (c + d)), (a + c) - (b + d)); float red = max((a + b + c + d) * .03125, 1. / 128.); dir = clamp(dir / (min(abs(dir.x), abs(dir.y)) + red), vec2(-8.), vec2(8.)) * uRes;
-      vec3 A = .5 * (texture2D(tDiffuse, uv + dir * (1. / 3. - .5)).rgb + texture2D(tDiffuse, uv + dir * (2. / 3. - .5)).rgb), B = A * .5 + .25 * (texture2D(tDiffuse, uv - dir * .5).rgb + texture2D(tDiffuse, uv + dir * .5).rgb);
-      float lb = dot(B, L); return (lb < mn || lb > mx) ? A : B; }
     void main(){
-      vec2 uv = vUv;
-      if (uGlitch > .001) { float bl = floor(vUv.y * 26.), tq = floor(uTime * 24.), n = hs(vec2(bl, tq)); uv.x += (n - .5) * .09 * uGlitch * step(.55, n); uv.y += (hs(vec2(tq, 3.)) - .5) * .025 * uGlitch * step(.8, hs(vec2(tq, 7.))); }
-      #if USE_FXAA == 1
-        vec3 col = fxaa(uv);
-      #else
-        vec3 col = texture2D(tDiffuse, uv).rgb;
-      #endif
-      if (uGlitch > .001) { float sp = .009 * uGlitch; col.r = texture2D(tDiffuse, uv + vec2(sp, 0.)).r; col.b = texture2D(tDiffuse, uv - vec2(sp, 0.)).b;
-        float ln = step(.985 - .09 * uGlitch, hs(vec2(floor(vUv.y * 160.), floor(uTime * 30.)))); col = mix(col, vec3(.9, .08, .1) * (.3 + .7 * hs(vUv + uTime)), ln * .55 * uGlitch); col *= 1. - .25 * uGlitch * step(.7, hs(vec2(floor(uTime * 18.), 1.))); }
-      float l = dot(col, vec3(.2126, .7152, .0722));
-      col = mix(vec3(l), col, .8);                                  // tira um pouco da cor (melancolia)
-      col *= vec3(.96, 1., 1.05);                                   // frio
-      col = mix(col * vec3(.86, .93, 1.06), col, smoothstep(0., .5, l));   // sombras azuladas
-      col = (col - .16) * 1.05 + .16;
-      col *= 1. + uFlash * .18;
-      float v = smoothstep(1.05, .32, length((vUv - .5) * vec2(uAsp * .75, 1.))); col *= mix(.68, 1., v);
-      col += (hs(vUv * 1000. + uTime) - .5) * .028;
-      gl_FragColor = vec4(max(col, 0.), 1.);
-    }` });
-composer.addPass(fxPass);
-const bloom = new UnrealBloomPass(new THREE.Vector2(512, 256), .3, .45, 2.2); composer.addPass(bloom);
-composer.addPass(new OutputPass());
+      vec2 uv = vUv; float bl = floor(vUv.y * 26.), tq = floor(uTime * 24.), n = hs(vec2(bl, tq));
+      uv.x += (n - .5) * .09 * uG * step(.55, n); uv.y += (hs(vec2(tq, 3.)) - .5) * .025 * uG * step(.8, hs(vec2(tq, 7.)));
+      float sp = .009 * uG; vec3 col = vec3(texture2D(t, uv + vec2(sp, 0.)).r, texture2D(t, uv).g, texture2D(t, uv - vec2(sp, 0.)).b);
+      float ln = step(.985 - .09 * uG, hs(vec2(floor(vUv.y * 160.), floor(uTime * 30.))));
+      col = mix(col, vec3(.96, .3, .33) * (.3 + .7 * hs(vUv + uTime)), ln * .55 * uG);
+      col *= 1. - .25 * uG * step(.7, hs(vec2(floor(uTime * 18.), 1.)));
+      gl_FragColor = vec4(col, 1.);
+    }` }));
+// um passe só, direto na tela: cena + mãos/arma por cima (+ glitch quando tiver)
+function renderFrame() {
+  renderer.setRenderTarget(null); renderer.render(scene, camera);
+  if (VM.on) { renderer.autoClear = false; renderer.clearDepth(); renderer.render(VM.scene, VM.cam); renderer.autoClear = true; }
+  const g = Math.min(1, GAME.glitch || 0);
+  if (g > .001) {
+    const W = renderer.domElement.width, Hh = renderer.domElement.height;
+    if (!GLI.tex || GLI.w !== W || GLI.h !== Hh) { if (GLI.tex) GLI.tex.dispose(); GLI.tex = new THREE.FramebufferTexture(W, Hh); GLI.w = W; GLI.h = Hh; }
+    renderer.copyFramebufferToTexture(GLI.at, GLI.tex);
+    const u = glitchQuad.material.uniforms; u.t.value = GLI.tex; u.uTime.value = clockT; u.uG.value = g; glitchQuad.render(renderer);
+  }
+}
 // reflexo planar do açude e das poças (câmera espelhada + corte oblíquo)
 const refl = { rt: null, cam: new THREE.PerspectiveCamera(), n: 0 };
 const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _m4 = new THREE.Matrix4(), _pl = new THREE.Plane(), _cp = new THREE.Vector4(), _q4 = new THREE.Vector4();
 function makeReflRT(W, Hh) { if (refl.rt) { refl.rt.dispose(); refl.rt = null; } if (Q.refl > 0) { refl.rt = new THREE.WebGLRenderTarget(Math.max(64, W * Q.refl | 0), Math.max(64, Hh * Q.refl | 0), { type: THREE.HalfFloatType }); waterU.tRefl.value = refl.rt.texture; } waterU.uReflOn.value = 0; }
 function renderReflection() {
   if (!refl.rt || refl.off) { waterU.uReflOn.value = 0; return; }
-  if ((refl.n++ % Q.reflSkip) !== 0 && waterU.uReflOn.value) return;
+  if ((refl.n++ % (Q.reflSkip || 1)) !== 0 && waterU.uReflOn.value) return;
   const cp = camera.position; if (cp.y <= WATER + .02) return;
   const rp = _v1.set(cp.x, WATER, cp.z), N = UPV;
   const view = _v2.subVectors(rp, cp).reflect(N).negate().add(rp);
@@ -1519,24 +1623,23 @@ function renderReflection() {
   hide.forEach((o, i) => o.visible = vis[i]); waterU.uReflOn.value = 1;
 }
 function applyQuality(name) {
-  if (QUAL[name]) { QN = name; Q = QUAL[name]; store.set('pst_q', name); }
+  if (QUAL[name]) { QN = name; Q = QUAL[name]; store.set('pst_q2', name); }
   const pr = Math.max(.5, Math.min(devicePixelRatio || 1, Q.pr) * dynScale);
-  renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight); composer.setPixelRatio(pr); composer.setSize(innerWidth, innerHeight);
+  renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight);
   const W = Math.max(2, Math.floor(innerWidth * pr)), Hh = Math.max(2, Math.floor(innerHeight * pr));
-  if (!sceneRT.rt || sceneRT.w !== W || sceneRT.h !== Hh || sceneRT.rt.samples !== Q.samples) { if (sceneRT.rt) sceneRT.rt.dispose(); sceneRT.rt = new THREE.WebGLRenderTarget(W, Hh, { type: THREE.HalfFloatType, samples: Q.samples }); sceneRT.w = W; sceneRT.h = Hh; }
-  const fx = Q.samples === 0 ? 1 : 0; if (fxPass.material.defines.USE_FXAA !== fx) { fxPass.material.defines.USE_FXAA = fx; fxPass.material.needsUpdate = true; }
-  fxPass.uniforms.uRes.value.set(1 / W, 1 / Hh); bloom.enabled = Q.bloom;
   grassNear.geometry.instanceCount = Q.grassN; grassFar.geometry.instanceCount = Q.grassF; flowers.geometry.instanceCount = Q.flowers; rainMesh.geometry.instanceCount = Q.rain;
-  makeReflRT(W, Hh); updateTreeLOD(true); qualityUI();
+  mists.forEach((m, i) => { m.sp.visible = i < Q.mists; });
+  const wc = Q.refl > 0 ? 0 : 1, wd = water.material.defines; if ((wd.WCHEAP ? 1 : 0) !== wc) { if (wc) wd.WCHEAP = 1; else delete wd.WCHEAP; water.material.needsUpdate = true; }
+  makeReflRT(W, Hh); qualityUI();
 }
 addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); boltRes.value.set(innerWidth * .5, innerHeight * .5); applyQuality(); });
-const perf = { t: 0, n: 0, low: 0 };
-function perfTick(rdt) { perf.t += rdt; perf.n++; if (perf.t < 2) return; const fps = perf.n / perf.t; perf.t = 0; perf.n = 0; $('fps').textContent = Math.round(fps) + ' FPS';
+const perf = { t: 0, n: 0, low: 0, hi: 0 };
+function perfTick(rdt) { perf.t += rdt; perf.n++; if (perf.t < 1.5) return; const fps = perf.n / perf.t; perf.t = 0; perf.n = 0; $('fps').textContent = Math.round(fps) + ' FPS';
   if (!autoQ || TEST || !playing) return;
-  if (fps < 38 && dynScale > .62) { dynScale = Math.max(.6, dynScale - .1); applyQuality(); } else if (fps > 56 && dynScale < 1) { dynScale = Math.min(1, dynScale + .05); applyQuality(); }
-  if (fps < 30 && dynScale <= .62) { if (++perf.low >= 3 && QN !== 'baixo') { perf.low = 0; dynScale = 1; applyQuality(QN === 'ultra' ? 'alto' : 'baixo'); toast('QUALIDADE AJUSTADA: ' + Q.name); } } else perf.low = 0; }
+  if (fps < 46 && dynScale > .6) { perf.hi = 0; dynScale = Math.max(.6, dynScale - (fps < 30 ? .15 : .07)); applyQuality(); } else if (fps > 57 && dynScale < 1) { if (++perf.hi >= 2) { perf.hi = 0; dynScale = Math.min(1, dynScale + .05); applyQuality(); } } else perf.hi = 0;
+  if (fps < 34 && dynScale <= .61) { if (++perf.low >= 2 && QN !== 'baixo') { perf.low = 0; dynScale = 1; applyQuality(QN === 'ultra' ? 'alto' : 'baixo'); toast('QUALIDADE AJUSTADA: ' + Q.name); } } else perf.low = 0; }
 renderer.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); glLost = true; $('glost').classList.add('on'); }, false);
-renderer.domElement.addEventListener('webglcontextrestored', () => { glLost = false; buildEnv(); sceneRT.rt = null; makeTrRT(); applyQuality(); $('glost').classList.remove('on'); }, false);
+renderer.domElement.addEventListener('webglcontextrestored', () => { glLost = false; buildEnv(); GLI.tex = null; makeTrRT(); applyQuality(); $('glost').classList.remove('on'); }, false);
 
 /* =========================================================
    JOGADOR: caminhada em 1ª pessoa, joystick, câmera no dedo
@@ -1627,10 +1730,12 @@ function updateWeather(dt) {
   WX.flash = flashValue();
   U.time.value = clockT; U.wind.value.copy(WX.wind); U.gust.value = WX.gustAmt; U.phase.value = WX.wavePh; U.leafPh.value = WX.leafPh; U.treePh.value = WX.treePh; U.wdir.value.copy(WX.wdir); U.flash.value = WX.flash * .55;
   skyU.uFlash.value = WX.flash * 1.15; skyU.uRain.value = WX.rain;
-  hemi.intensity = 1.55 + WX.flash * .9 + WX.clear * .45; flashL.intensity = WX.flash * 1.6; renderer.toneMappingExposure = 1.08 + WX.clear * .14;
-  rainU.uInt.value = WX.ending ? WX.rain : .25 + WX.rain * .75; rainU.uCam.value.copy(camera.position); rainU.uWind.value.set(WX.wind.x * 2.2, 0, WX.wind.y * 2.2);
-  waterU.uRain.value = WX.ending ? WX.rain : .3 + WX.rain * .7; grassU.uCam.value.copy(camera.position);
-  _v1.set(0, 0, -1).applyQuaternion(camera.quaternion); grassU.uFwd.value.set(_v1.x, _v1.z).normalize();
+  hemi.intensity = HEMI_I + WX.flash * .8 + WX.clear * .45; flashL.intensity = WX.flash * 1.6;
+  { const fi = flashL.intensity, si = SUN_I; sun.intensity = si + fi; _v2.copy(SUN_P).normalize().multiplyScalar(si); if (fi > 1e-3) _v2.addScaledVector(_v3.copy(flashL.position).sub(flashL.target.position).normalize(), fi);
+    sun.position.copy(_v2.normalize()).multiplyScalar(100); sun.color.copy(SUN_C).multiplyScalar(si).add(_c1.copy(FLASH_C).multiplyScalar(fi)).multiplyScalar(1 / (si + fi)); }
+  renderer.toneMappingExposure = EXPO * (1 + WX.flash * .2) + WX.clear * .16; updateLeafLight();
+  rainU.uInt.value = WX.ending ? WX.rain : .25 + WX.rain * .75; rainU.uWind.value.set(WX.wind.x * 2.2, 0, WX.wind.y * 2.2);
+  waterU.uRain.value = WX.ending ? WX.rain : .3 + WX.rain * .7;
   for (const m of mists) { const p = m.sp.position; p.x += WX.wind.x * .35 * dt; p.z += WX.wind.y * .35 * dt; p.y = H(p.x, p.z) + .12 + Math.sin(clockT * .25 + m.ph) * .1;
     const dx = p.x - camera.position.x, dz = p.z - camera.position.z, d = Math.hypot(dx, dz); if (d > 42) { p.x = camera.position.x - dx / d * 38 + rs() * 6; p.z = camera.position.z - dz / d * 38 + rs() * 6; }
     const k = clamp((d - 6) / 12, 0, 1); m.sp.material.opacity = (.13 + WX.rain * .13) * k * k * (3 - 2 * k); } // some perto da câmera
@@ -2486,7 +2591,7 @@ const PART_TPL = {};
     });
     if (geos.some(g => !g.index)) continue;
     const merged = mergeGeometries(geos); if (!merged) continue;
-    const sm = new THREE.SkinnedMesh(merged, mat); monster.add(sm); sm.bind(skel); sm.frustumCulled = false;
+    const sm = new THREE.SkinnedMesh(merged, mat); monster.add(sm); sm.bind(skel); sm.frustumCulled = true; sm.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1.3, .2), 3.4);
     list.forEach(o => o.parent.remove(o));
   }
 }
@@ -4338,7 +4443,7 @@ const GUN = (() => {
 const S2 = new THREE.Scene(), CAM = new THREE.PerspectiveCamera(52, innerWidth / innerHeight, .008, 6);
 const h2 = new THREE.HemisphereLight(0xffffff, 0x444444, 1), s2 = new THREE.DirectionalLight(0xffffff, .5), f2 = new THREE.DirectionalLight(0xd0e2ff, 0), m2 = new THREE.PointLight(0xffc27a, 0, 4, 1.3), l2 = new THREE.PointLight(0xffa24a, 0, 14, 1.6);
 const k2 = new THREE.DirectionalLight(0xffdcc6, 0); k2.position.set(-.35, .55, 1); // luz de preenchimento: a mão nunca vira gesso no escuro
-S2.add(h2, s2, s2.target, f2, f2.target, m2, l2, k2, k2.target);
+S2.add(h2, s2, s2.target, m2, l2, k2, k2.target); // f2 fica fora: o clarão já vem somado no s2
 const M = GM.build(), { G, BR, EX, LV, HAM } = M;
 // ---------- mãos de verdade: cada dedo fechou até encostar na madeira/no ferro (poses achadas no teste) ----------
 const HPOSE = { L: { wrist: [-0.077, -0.054, -0.15], Y: [0.82, 0, -0.57], Z: [0, -1, 0], pose: {"flex":[[0.19,0.388,0.716],[0.43,0.975,0.628],[0.6,0.975,0.628],[0.57,0.862,0.556]],"spr":[0.05,0,-0.03,-0.06],"pol":[0.042,0.06,0.06],"polDir":[0.5159,0.7859,-0.3409],"polD":[0.6137,-0.7024,-0.3605],"armDir":[-0.4948,-0.71,0.501]} },
@@ -4593,7 +4698,7 @@ function preRender() {
   S2.environment = inside ? null : scene.environment; // dentro de casa o céu não reflete na mão nem no ferro
   h2.color.copy(hemi.color); h2.groundColor.copy(hemi.groundColor); h2.intensity = hemi.intensity * (inside ? .22 : .95); h2.position.set(0, 1, 0).applyQuaternion(qi);
   if (inside) { h2.color.lerp(_cw.setHex(0xff9a5a), .5); h2.groundColor.lerp(_cw, .35); } // dentro: o que sobra de luz é o quentinho da lamparina
-  s2.intensity = sun.intensity * (inside ? .25 : 1); s2.position.copy(sun.position).normalize().applyQuaternion(qi);
+  s2.intensity = sun.intensity * (inside ? .25 : 1); s2.color.copy(sun.color); s2.position.copy(sun.position).normalize().applyQuaternion(qi);
   f2.intensity = flashL.intensity * (inside ? .35 : 1); f2.position.copy(flashL.position).sub(flashL.target.position).normalize().applyQuaternion(qi);
   l2.intensity = 0; LAMP_L.forEach(pl => { if (pl.position.distanceTo(camera.position) < 13) { l2.position.copy(pl.position).applyMatrix4(camera.matrixWorldInverse); l2.intensity = pl.intensity * .45; } });
   k2.intensity = .22 * h2.intensity + .07 * l2.intensity;
@@ -4725,7 +4830,12 @@ function loadAnims() {
 }
 function loadType(k) {
   if (!typeP[k]) typeP[k] = new GLTFLoader().loadAsync(BASE_URL + TYPES[k].key + '.glb').then(g => {
-    g.scene.traverse(o => { if (o.isMesh) { o.frustumCulled = false; const ms = Array.isArray(o.material) ? o.material : [o.material]; ms.forEach(m => { m.envMapIntensity = .55; if (m.map) m.map.anisotropy = Math.min(4, maxAniso); }); } });
+    g.scene.updateMatrixWorld(true); const _sc = new THREE.Vector3();
+    g.scene.traverse(o => { if (o.isMesh) {
+      // corpo: só desenha quando está na tela; a esfera sobra ~2,6 m pra qualquer pose (até pendurado na garra)
+      if (o.isSkinnedMesh) { o.geometry.computeBoundingSphere(); _sc.setFromMatrixScale(o.matrixWorld); o.boundingSphere = o.geometry.boundingSphere.clone(); o.boundingSphere.radius += 2.6 / (Math.max(_sc.x, _sc.y, _sc.z) || 1); o.frustumCulled = true; }
+      else o.frustumCulled = false;
+      const ms = Array.isArray(o.material) ? o.material : [o.material]; ms.forEach(m => { m.envMapIntensity = .55; if (m.map) m.map.anisotropy = Math.min(4, maxAniso); }); } });
     return g; });
   return typeP[k];
 }
@@ -4814,6 +4924,7 @@ function create(type, name, opt = {}) {
     for (const k in I.act) { const a = I.act[k]; a.play(); a.setEffectiveWeight(k === 'idle' ? 1 : 0); if (k === 'walk' || k === 'run' || k === 'spr') a.timeScale = 0; }
     I.act.nerv.time = Math.random() * 8; I.act.idle.time = Math.random() * 8;
     I.ready = true;
+    try { renderer.compileAsync(body, camera, scene).catch(() => {}); } catch (e) {} // shader do corpo pronto antes de aparecer (sem travadinha)
   }).catch(e => console.warn('corpo', e));
   return I;
 }
@@ -4927,6 +5038,8 @@ const mat = new THREE.ShaderMaterial({
       float spec = smoothstep(.42, .0, length(q - vec2(-.25, .35))) * .7 / max(1., vL * .45);
       gl_FragColor = vec4((c + spec * vec3(.55, .32, .3)) * uLit, a);
       #include <fog_fragment>
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
     }`
 });
 const pts = new THREE.Mesh(geo, mat); pts.frustumCulled = false; pts.renderOrder = 3; scene.add(pts);
@@ -5647,7 +5760,7 @@ let clockT = 0;
 const timers = []; function later(s, fn) { timers.push({ t: s, fn }); }
 function step(dt, render = true) {
   clockT += dt; for (let i = timers.length - 1; i >= 0; i--) { timers[i].t -= dt; if (timers[i].t <= 0) { const f = timers[i].fn; timers.splice(i, 1); f(); } }
-  updatePlayer(dt); camera.updateMatrixWorld(); updateWeather(dt); updateTreeLOD(false); MP.update(dt);
+  updatePlayer(dt); camera.updateMatrixWorld(); updateWeather(dt); MP.update(dt);
   const md = MP.on ? dt : dt * GAME.slow; if (MP.on || (GAME.st !== 'lendo' && GAME.st !== 'morto')) TOB.update(md);
   KILL.update(md); BLOOD.update(md);
   gameUpdate(dt); camera.updateMatrixWorld(); if (GUN) GUN.update(dt); MP.post(dt);
@@ -5656,15 +5769,22 @@ function step(dt, render = true) {
   { const inside = CASA.underRoof(camera.position.x, camera.position.z); if (RAIN_F && AC) RAIN_F.frequency.setTargetAtTime(inside ? 700 : 18000, AC.currentTime, .25); }
   if (!render || glLost) return;
   updateTrample(TR.acc); TR.acc = 0;
-  renderReflection();
-  fxPass.uniforms.uTime.value = clockT; fxPass.uniforms.uAsp.value = innerWidth / innerHeight; fxPass.uniforms.uFlash.value = WX.flash; fxPass.uniforms.uGlitch.value = Math.min(1, GAME.glitch || 0);
   if (TEST && window.__camO) { const o = window.__camO; camera.position.set(...o.p); camera.lookAt(...o.t); camera.fov = o.fov || 50; camera.updateProjectionMatrix(); camera.updateMatrixWorld(); }
+  // capim/chuva centrados na câmera DE VERDADE deste quadro (na câmera da morte também — antes ficava o chão pelado atrás)
+  rainU.uCam.value.copy(camera.position); grassU.uCam.value.copy(camera.position);
+  _v1.set(0, 0, -1).applyQuaternion(camera.quaternion); if (Math.abs(_v1.x) + Math.abs(_v1.z) > 1e-3) grassU.uFwd.value.set(_v1.x, _v1.z).normalize();
+  cullSetup(camera); updateTreeLOD(); updateTerrainCull(); syncPointLight();
+  renderReflection();
   if (GUN) GUN.preRender();
-  composer.render();
+  renderFrame();
 }
 const clock = new THREE.Clock();
-function loop() { requestAnimationFrame(loop); const d = Math.min(clock.getDelta(), .05); if (glLost) return; perfTick(d); step(d, !(TEST && window.__norender)); }
+function loop() { requestAnimationFrame(loop); const raw = clock.getDelta(); if (glLost) return; perfTick(Math.min(raw, .25));
+  const d = Math.min(raw, .1), n = Math.max(1, Math.ceil(d / .034 - 1e-6)), draw = !(TEST && window.__norender);
+  for (let i = 0; i < n; i++) step(d / n, draw && i === n - 1); }
 applyQuality(QN);
+// aquece todos os shaders enquanto a abertura está na tela (no celular, compilar na hora do susto = travada)
+if (!TEST) try { renderer.compileAsync(scene, camera).catch(() => {}); if (VM.scene) renderer.compileAsync(VM.scene, VM.cam).catch(() => {}); } catch (e) {}
 if (TEST) {
   window.__step = (n, dt = 1 / 30) => { for (let i = 0; i < n; i++) step(dt, i === n - 1); };
   window.__view = (x, z, yaw, pitch, eye = 1.62) => { cinema = false; playing = true; P.x = x; P.z = z; P.yaw = yaw; P.pitch = pitch; P.eye = eye; P.camY = 0; $('intro').classList.remove('on'); };
