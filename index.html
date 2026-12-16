@@ -151,7 +151,7 @@ body.playing #plist{display:flex}body.dead #plist{opacity:.3}
   <div class="lob">
     <div class="lt">QUEM VAI PRO PASTO</div>
     <input id="nome" maxlength="14" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="TEU NOME">
-    <div id="chars"><button class="ch" data-c="0"><img src="assets/t_cacador.jpg" alt=""><span>CAÇADOR</span></button><button class="ch" data-c="1"><img src="assets/t_peao.jpg" alt=""><span>PEÃO</span></button><button class="ch" data-c="2"><img src="assets/t_lavrador.jpg" alt=""><span>LAVRADOR</span></button><button class="ch" data-c="3"><img src="assets/t_moca.jpg" alt=""><span>MOÇA</span></button></div>
+    <div id="chars"><button class="ch" data-c="0"><img onerror="this.onerror=null;this.src='https://juvent00.github.io/Reserva-1/'+this.getAttribute('src')" src="assets/t_cacador.jpg" alt=""><span>CAÇADOR</span></button><button class="ch" data-c="1"><img onerror="this.onerror=null;this.src='https://juvent00.github.io/Reserva-1/'+this.getAttribute('src')" src="assets/t_peao.jpg" alt=""><span>PEÃO</span></button><button class="ch" data-c="2"><img onerror="this.onerror=null;this.src='https://juvent00.github.io/Reserva-1/'+this.getAttribute('src')" src="assets/t_lavrador.jpg" alt=""><span>LAVRADOR</span></button><button class="ch" data-c="3"><img onerror="this.onerror=null;this.src='https://juvent00.github.io/Reserva-1/'+this.getAttribute('src')" src="assets/t_moca.jpg" alt=""><span>MOÇA</span></button></div>
     <div id="sala"><b id="salaN">SALA ABERTA</b><span id="onl" class="wait">CONECTANDO…</span></div>
     <div class="srow"><button id="convite" class="btn">CHAMAR AMIGO</button><button id="privada" class="btn">SALA SÓ NOSSA</button></div>
     <button id="go" class="btn">ENTRAR</button>
@@ -180,6 +180,26 @@ function vnoise(x, z, s = 0) { const ix = Math.floor(x), iz = Math.floor(z), fx 
   const a = hash2(ix, iz, s), b = hash2(ix + 1, iz, s), c = hash2(ix, iz + 1, s), d = hash2(ix + 1, iz + 1, s); return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v; }
 function fbm(x, z, o = 4, s = 0) { let t = 0, a = .5, f = 1, n = 0; for (let i = 0; i < o; i++) { t += a * vnoise(x * f, z * f, s + i * 17); n += a; a *= .5; f *= 2.03; } return t / n; }
 const mk = (w, h = w) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+/* ---------- arquivos de assets/: tenta do lado do jogo, tenta de novo e, se não der, busca no GitHub
+   (jogo aberto fora do site ou internet ruim: sem isso a pele do Tobias ficava rosa e lisa, sem textura) ---------- */
+const ASSET_WEB = 'https://juvent00.github.io/Reserva-1/assets/';
+const assetTries = n => ['assets/' + n, 'assets/' + n, ASSET_WEB + n, ASSET_WEB + n, ASSET_WEB + n];
+function assetImage(n, onLoad, i = 0) {
+  const L = assetTries(n), im = new Image(); im.crossOrigin = 'anonymous';
+  im.onload = () => onLoad(im); im.onerror = () => { if (i + 1 < L.length) setTimeout(() => assetImage(n, onLoad, i + 1), 600 * (i + 1)); };
+  im.src = L[i];
+}
+async function assetFetch(n) {
+  const L = assetTries(n); let err = null;
+  for (let i = 0; i < L.length; i++) { try { const r = await fetch(L[i]); if (r.ok) return r; err = new Error('HTTP ' + r.status); } catch (e) { err = e; } await new Promise(r => setTimeout(r, 600 * (i + 1))); }
+  throw err;
+}
+// textura que nasce com uma imagem provisória (nunca fica vazia) e troca pela de verdade quando ela chega
+function assetTexture(n, placeholder, setup) {
+  const t = new THREE.Texture(placeholder); if (setup) setup(t); t.needsUpdate = true;
+  assetImage(n, im => { t.image = im; t.dispose(); t.needsUpdate = true; });
+  return t;
+}
 const RW = mulberry32(151226); // o mundo é sempre o mesmo
 
 /* ---------- cor de filme: ACES + contraste + saturação, aplicada no fim de cada material (sem passe extra) ---------- */
@@ -2520,8 +2540,11 @@ for (const S of SIDES) { const s = sg(S);
     horn(k0, [fx * 1.6, -.05, .085], [fx * 2, -.6, .8], .07, .005, .7, true); }
 }
 
-{ const TL = new THREE.TextureLoader(), ld = (n, srgb) => { const t = TL.load('assets/' + n + '.webp'); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 3); t.anisotropy = Math.min(8, maxAniso); if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
-  skinMat.map = ld('t_skin', true); skinMat.normalMap = ld('t_skin_n'); skinMat.normalScale = new THREE.Vector2(1.35, 1.35); skinMat.roughnessMap = ld('t_skin_r'); skinMat.roughness = 1;
+{ const set = srgb => t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 3); t.anisotropy = Math.min(8, maxAniso); if (srgb) t.colorSpace = THREE.SRGBColorSpace; };
+  const fill = rgb => { const c = mk(4), x = c.getContext('2d'); x.fillStyle = rgb; x.fillRect(0, 0, 4, 4); return c; };
+  // até a textura de verdade chegar (ou se a internet falhar), a pele usa a feita por código: escura, nunca rosa e lisa
+  skinMat.map = assetTexture('t_skin.webp', skinColC, set(true)); skinMat.normalMap = assetTexture('t_skin_n.webp', fill('rgb(128,128,255)'), set(false)); skinMat.normalScale = new THREE.Vector2(1.35, 1.35);
+  skinMat.roughnessMap = assetTexture('t_skin_r.webp', fill('rgb(150,150,150)'), set(false)); skinMat.roughness = 1;
   skinMat.bumpMap = null; skinMat.clearcoat = .22; skinMat.clearcoatRoughness = .45; skinMat.sheen = .55; skinMat.sheenRoughness = .6; skinMat.sheenColor = new THREE.Color(0x3a1414); skinMat.color.setRGB(1.0, .92, .92); skinMat.needsUpdate = true; }
 
 /* ---------- monstro: junta malhas (bem menos chamadas de desenho) ---------- */
@@ -4816,7 +4839,7 @@ let animP = null, CLIPS = null; const typeP = {};
 function loadAnims() {
   if (animP) return animP;
   animP = (async () => {
-    const meta = await (await fetch(BASE_URL + 'anims.json')).json(), buf = new Int16Array(await (await fetch(BASE_URL + 'anims.bin')).arrayBuffer());
+    const meta = await (await assetFetch('anims.json')).json(), buf = new Int16Array(await (await assetFetch('anims.bin')).arrayBuffer());
     const out = {}, nB = meta.bones.length;
     for (const c of meta.clips) {
       const times = new Float32Array(c.frames); for (let f = 0; f < c.frames; f++) times[f] = f / c.fps;
@@ -4829,7 +4852,7 @@ function loadAnims() {
   return animP;
 }
 function loadType(k) {
-  if (!typeP[k]) typeP[k] = new GLTFLoader().loadAsync(BASE_URL + TYPES[k].key + '.glb').then(g => {
+  if (!typeP[k]) typeP[k] = assetFetch(TYPES[k].key + '.glb').then(r => r.arrayBuffer()).then(buf => new Promise((res, rej) => new GLTFLoader().parse(buf, '', res, rej))).then(g => {
     g.scene.updateMatrixWorld(true); const _sc = new THREE.Vector3();
     g.scene.traverse(o => { if (o.isMesh) {
       // corpo: só desenha quando está na tela; a esfera sobra ~2,6 m pra qualquer pose (até pendurado na garra)
@@ -5008,7 +5031,7 @@ return { TYPES, create, update, dispose, setName, shoot, muzzle, preload, spat3,
    ========================================================= */
 const BLOOD = (() => {
 const TL = new THREE.TextureLoader();
-function tx(n, srgb) { const t = TL.load('assets/' + n + '.webp'); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = Math.min(4, maxAniso); return t; }
+function tx(n, srgb) { return assetTexture(n + '.webp', mk(4), t => { if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = Math.min(4, maxAniso); }); } // transparente até carregar
 const TX = { splat: tx('b_splat', true), splatN: tx('b_splat_n'), pool: tx('b_pool', true), poolN: tx('b_pool_n'), spat: tx('b_spatter', true), gore: tx('gore', true), goreN: tx('gore_n') };
 const V = () => new THREE.Vector3(), _a = V(), _b = V(), _c = V(), _q = new THREE.Quaternion();
 
