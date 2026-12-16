@@ -2054,49 +2054,108 @@ for (let i = 0; i < 10; i++) {
 const neck = joint(spine2, [0, 2.4, .12], [0, .6, .8], [[-.6, .8], [-1, 1], [-.6, .6]], { name: 'neck' });
 part(neck, tube([[0, 2.38, .1], [0, 2.5, .2], [0, 2.57, .3]], [.065, .045, .05], .15));
 
-/* ---------- CABEÇA + MANDÍBULA ---------- */
+/* ---------- CABEÇA NOVA: caveira de cara comprida, pele grudada no osso, órbitas fundas,
+   boca sem lábio de orelha a orelha (dente demais), mandíbula que desencaixa e abre até o pescoço ---------- */
 const headPivot = joint(neck, [0, 2.57, .3], [0, .6, .8], [[-.7, .7], [-.9, .9], [-3, 3]], { name: 'head', noRot: true, noInner: true });
 const head = new THREE.Group(); headPivot.add(head);
-const skull = blob(.14, 1, 1.2, 1.3, .1); skull.position.set(0, .06, .05); head.add(skull);
-head.add(tube([[-.09, .1, .18], [0, .085, .22], [.09, .1, .18]], [.025, .03, .025], .2, 20, 8));
-const throat = new THREE.Mesh(new THREE.SphereGeometry(.07, 20, 14),
-  new THREE.MeshStandardMaterial({ color: 0x1a0000, emissive: 0x3a0000, emissiveIntensity: 1, roughness: .2 }));
-throat.scale.set(1.2, .5, 1); throat.position.set(0, -.045, .12); head.add(throat);
-for (let i = 0; i < 11; i++) {
-  const a = (i / 10 - .5) * 1.1;
-  const t = new THREE.Mesh(new THREE.ConeGeometry(.006, .04 + R() * .03, 8), boneMat);
-  t.position.set(Math.sin(a) * .085, -.035, .2 - (1 - Math.cos(a)) * .12); t.rotation.set(Math.PI, 0, (R() - .5) * .3);
-  head.add(t);
+const gumMat = new THREE.MeshPhysicalMaterial({ color: 0x3e070b, roughness: .32, metalness: 0, clearcoat: .45, clearcoatRoughness: .25, sheen: .7, sheenRoughness: .35, sheenColor: new THREE.Color(0x6a1414), side: THREE.DoubleSide });
+const toothMat = new THREE.MeshPhysicalMaterial({ color: 0xb3a083, roughness: .34, clearcoat: .6, clearcoatRoughness: .2 });
+const holeMat = new THREE.MeshBasicMaterial({ color: 0x030000 });
+const tongueMat = new THREE.MeshPhysicalMaterial({ color: 0x55090f, roughness: .14, clearcoat: 1, clearcoatRoughness: .08, sheen: .8, sheenColor: new THREE.Color(0x802020) });
+const G = (x, y, z, cx, cy, cz, sx, sy, sz) => Math.exp(-(((x - cx) / sx) ** 2 + ((y - cy) / sy) ** 2 + ((z - cz) / sz) ** 2));
+// superfície esculpida: esfera deformada por função (osso por baixo da pele)
+function sculpt(geo, fn) { const p = geo.attributes.position, v = new THREE.Vector3(); for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); fn(v); p.setXYZ(i, v.x, v.y, v.z); } geo.computeVertexNormals(); return geo; }
+// crânio + rosto de cima (até a linha dos dentes de cima)
+const skullGeo = sculpt(new THREE.SphereGeometry(1, 80, 60), v => {
+  const d = v.clone(); let x = d.x * .116, y = d.y * .17, z = d.z * (d.z < 0 ? .215 : .16);
+  y -= Math.max(0, -z - .05) * .25;  // nuca comprida, caindo pra trás
+  y += .095; z += .05;
+  const n = noise3(x * 9, y * 9, z * 9) * .004;
+  let r = 0;
+  for (const s of [-1, 1]) {
+    r -= .04 * G(x, y, z, s * .05, .105, .2, .032, .026, .04);      // órbita funda
+    r += .012 * G(x, y, z, s * .05, .145, .19, .045, .014, .03);     // sobrancelha de osso
+    r += .016 * G(x, y, z, s * .088, .055, .15, .03, .022, .04);     // maçã do rosto
+    r -= .022 * G(x, y, z, s * .112, .12, .05, .03, .05, .05);       // têmpora afundada
+    r -= .02 * G(x, y, z, s * .082, .005, .13, .03, .03, .05);       // bochecha chupada
+  }
+  r -= .028 * G(x, y, z, 0, .048, .2, .013, .026, .03);              // buraco do nariz (caveira)
+  r += .01 * G(x, y, z, 0, .2, .05, .08, .05, .1);                    // testa alta
+  const len = Math.hypot(d.x, d.y, d.z); x += d.x / len * (r + n); y += d.y / len * (r + n); z += d.z / len * (r + n);
+  if (z > .07 && y < 0) y = Math.max(y, -.004 - (z - .07) * .02);    // corta embaixo: céu da boca
+  v.set(x, y, z);
+});
+const skull = new THREE.Mesh(skullGeo, skinMat); head.add(skull);
+// céu da boca (carne) e gengiva de cima
+const UPPER = []; for (let i = 0; i <= 16; i++) { const a = (i / 16 - .5) * 2.35; UPPER.push([Math.sin(a) * .094, -.006 - Math.abs(Math.sin(a)) * .004, .07 + Math.cos(a) * .158]); }
+{ const pal = new THREE.Mesh(new THREE.CircleGeometry(1, 40), gumMat); pal.rotation.x = Math.PI / 2; pal.scale.set(.09, .16, 1); pal.position.set(0, -.002, .1); head.add(pal);
+  const g = tube(UPPER, UPPER.map(() => .014), .3, 48, 8, 'none'); g.traverse(o => { if (o.isMesh) o.material = gumMat; }); head.add(g); }
+// dente: cone torto, base y=0, ponta y=1
+const toothGeo = (() => { const g = new THREE.ConeGeometry(.5, 1, 9, 5, false); g.translate(0, .5, 0); const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) { const y = p.getY(i); p.setZ(i, p.getZ(i) - .3 * y * y); p.setX(i, p.getX(i) * (1 - .12 * y)); } g.computeVertexNormals(); return g; })();
+const flatGeo = (() => { const g = new THREE.BoxGeometry(1, 1, .45, 1, 3, 1); g.translate(0, .5, 0); const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) { const y = p.getY(i); p.setX(i, p.getX(i) * (1 - .35 * y)); p.setZ(i, p.getZ(i) - .08 * y * y); } g.computeVertexNormals(); return g; })();
+const _tq = new THREE.Quaternion(), _tu = new THREE.Vector3(0, 1, 0), _td = new THREE.Vector3(), _tq2 = new THREE.Quaternion();
+// fileira de dentes: na frente parecem de gente (achatados), pros lados viram agulha comprida
+function teeth(parent, pts, n, dir, len, wid, inset) {
+  const c = new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(...p)));
+  for (let i = 0; i < n; i++) {
+    const t = .015 + .97 * i / (n - 1), p = c.getPointAt(t), side = Math.abs(t - .5) * 2, human = side < .3 && inset === 0;
+    const L = len * (human ? .55 : .7 + side * .7) * (.8 + R() * .45) * (R() < .08 ? .4 : 1), W = wid * (human ? 1.3 : .8 + R() * .3);
+    const m = new THREE.Mesh(human ? flatGeo : toothGeo, toothMat); m.scale.set(W, L, W);
+    const inw = new THREE.Vector3(-p.x, 0, -(p.z - .1)).normalize().multiplyScalar(inset); m.position.copy(p).add(inw);
+    _td.set(...dir).add(new THREE.Vector3((R() - .5) * .35 - p.x * 1.5, 0, (R() - .5) * .3)).normalize(); _tq.setFromUnitVectors(_tu, _td);
+    const tg = c.getTangentAt(t); _tq2.setFromAxisAngle(_td, Math.atan2(tg.x, tg.z) + (R() - .5) * .4); m.quaternion.copy(_tq2.multiply(_tq)); parent.add(m);
+  }
 }
-const jawJ = joint(head, [0, -.01, .08], [0, -1, .3], [[0, 1.05], [-.25, .25], [-.2, .2]], { name: 'jaw', tendon: false });
-jawJ.add(tube([[-.1, -.01, .08], [-.06, -.07, .18], [0, -.09, .21], [.06, -.07, .18], [.1, -.01, .08]], [.03, .035, .035, .035, .03], .15, 24, 10));
-for (let i = 0; i < 11; i++) {
-  const a = (i / 10 - .5) * 1.1;
-  const t = new THREE.Mesh(new THREE.ConeGeometry(.006, .035 + R() * .03, 8), boneMat);
-  t.position.set(Math.sin(a) * .085, -.07, .2 - (1 - Math.cos(a)) * .12); t.rotation.z = (R() - .5) * .3;
-  jawJ.add(t);
-}
-const mouthPt = { obj: jawJ, p: new THREE.Vector3(0, -.08, .2) };
-for (const v of [[0, .27, .05], [0, .06, .25], [0, .06, -.14], [.15, .06, .05], [-.15, .06, .05]]) addProbe(head, v);
-addProbe(jawJ, [0, -.1, .21]);
-
-// olhos vermelhos
+teeth(head, UPPER.map(p => [p[0], p[1] - .008, p[2]]), 30, [0, -1, -.12], .052, .0125, 0);
+teeth(head, UPPER.map(p => [p[0] * .84, p[1] - .004, .07 + (p[2] - .07) * .86]), 22, [0, -1, -.4], .036, .009, .006);
+// olho: brasa pequena lá no fundo da órbita
 const eyeMat = new THREE.MeshBasicMaterial({ color: 0xff2a12, fog: false });
 const gc = mk(128), gxx = gc.getContext('2d');
 const gg = gxx.createRadialGradient(64, 64, 0, 64, 64, 64);
-gg.addColorStop(0, 'rgba(255,60,30,1)'); gg.addColorStop(.18, 'rgba(255,20,5,.55)'); gg.addColorStop(1, 'rgba(120,0,0,0)');
+gg.addColorStop(0, 'rgba(255,70,40,1)'); gg.addColorStop(.16, 'rgba(255,20,5,.55)'); gg.addColorStop(1, 'rgba(120,0,0,0)');
 gxx.fillStyle = gg; gxx.fillRect(0, 0, 128, 128);
 const glowTex = new THREE.CanvasTexture(gc);
 const eyes = [];
 for (const s of [-1, 1]) {
-  const e = new THREE.Mesh(new THREE.SphereGeometry(.019, 16, 12), eyeMat);
-  e.scale.set(1.3, .55, .6); e.position.set(s * .055, .075, .21); e.rotation.z = s * -.25; head.add(e);
+  const hole = new THREE.Mesh(new THREE.SphereGeometry(.03, 16, 12), holeMat); hole.scale.set(1.15, .85, .5); hole.position.set(s * .05, .103, .168); head.add(hole);
+  const e = new THREE.Mesh(new THREE.SphereGeometry(.0068, 14, 10), eyeMat); e.scale.set(1.2, .7, .6); e.position.set(s * .05, .101, .178); head.add(e);
   const gl = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false }));
-  gl.scale.set(.09, .09, 1); gl.position.set(s * .055, .075, .225); head.add(gl);
+  gl.material.opacity = .75; gl.scale.set(.036, .036, 1); gl.position.set(s * .05, .101, .19); head.add(gl);
   eyes.push(e, gl);
 }
 const eyeLight = new THREE.PointLight(0xff1a08, .35, 1.6, 2);
 eyeLight.position.set(0, .07, .75); eyeLight.visible = false; head.add(eyeLight);
+// garganta acesa lá no fundo
+const throat = new THREE.Mesh(new THREE.SphereGeometry(.06, 20, 14), new THREE.MeshStandardMaterial({ color: 0x1a0000, emissive: 0x5a0000, emissiveIntensity: 1.4, roughness: .2 }));
+throat.scale.set(1.1, .7, 1.2); throat.position.set(0, -.04, .08); head.add(throat);
+// mandíbula: tigela de osso e pele, comprida, queixo pontudo; desencaixa e abre até ~110°
+const jawJ = joint(head, [0, -.004, .06], [0, -1, .3], [[0, 1.95], [-.25, .25], [-.2, .2]], { name: 'jaw', tendon: false });
+const jawShape = v => { let x = v.x * .093, y = v.y * .125, z = v.z * .165; y -= .006; z += .075;
+  y -= .03 * G(x, y, z, 0, -.12, .2, .03, .04, .04);                                   // queixo pontudo
+  x *= 1 - .25 * G(x, y, z, 0, -.1, .2, .06, .05, .05); const n = noise3(x * 10, y * 10, z * 10) * .004; v.set(x + Math.sign(x) * n, y, z); };
+{ const jg = sculpt(new THREE.SphereGeometry(1, 64, 32, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), jawShape);
+  jawJ.add(new THREE.Mesh(jg, skinMat));
+  const ig = jg.clone(); ig.scale(.9, .9, .94); ig.translate(0, .004, .004); jawJ.add(new THREE.Mesh(ig, new THREE.MeshPhysicalMaterial({ color: 0x2a0408, roughness: .2, clearcoat: 1, side: THREE.BackSide }))); }
+const LOWER = []; for (let i = 0; i <= 16; i++) { const a = (i / 16 - .5) * 2.35; LOWER.push([Math.sin(a) * .086, -.006, .075 + Math.cos(a) * .152]); }
+{ const g = tube(LOWER, LOWER.map(() => .013), .3, 48, 8, 'none'); g.traverse(o => { if (o.isMesh) o.material = gumMat; }); jawJ.add(g); }
+teeth(jawJ, LOWER.map(p => [p[0], p[1] + .006, p[2]]), 28, [0, 1, -.15], .05, .012, 0);
+teeth(jawJ, LOWER.map(p => [p[0] * .82, p[1] + .004, .075 + (p[2] - .075) * .85]), 20, [0, 1, -.45], .034, .009, .006);
+// língua comprida, 4 juntas
+{ let par = jawJ, z = .07;
+  for (let i = 0; i < 4; i++) { const p0 = [0, -.03, z], p1 = [0, -.028, z + .047];
+    const tj = joint(par, p0, [0, 0, 1], [[-.6, .8], [-.6, .6], [-.4, .4]], { name: 'tg' + i, tendon: false });
+    const tt = tube([p0, [0, p0[1] + .005, p0[2] + .024], p1], [.028 - i * .006, .025 - i * .0055, .022 - i * .005], .22, 12, 10, i === 3 ? 'both' : 'start'); tt.traverse(o => { if (o.isMesh) o.material = tongueMat; }); tj.add(tt);
+    par = tj; z += .047; }
+}
+// "bochechas": músculo rasgado que estica do canto da boca (juntas que abrem junto)
+for (const S of SIDES) { const s = sg(S);
+  const md = joint(head, [s * .095, -.004, .07], [s, 0, .3], [[-.25, .25], s > 0 ? [-.15, 1.15] : [-1.15, .15], [-.3, .3]], { name: 'md' + S, tendon: false });
+}
+const mouthPt = { obj: jawJ, p: new THREE.Vector3(0, -.06, .22) };
+for (const v of [[0, .27, .02], [0, .06, .26], [0, .06, -.14], [.13, .07, .05], [-.13, .07, .05]]) addProbe(head, v);
+addProbe(jawJ, [0, -.12, .2]);
 
 /* ---------- GLITCH DA CABEÇA ---------- */
 renderer.localClippingEnabled = true;
@@ -2128,6 +2187,7 @@ const ghosts = [0xff1020, 0x00e5ff].map(col => stripClone(head, () =>
 let glitchT = 0, nextGlitch = 2;
 const hpW = new THREE.Vector3();
 function updateGlitch(dt, t) {
+  if (typeof act !== 'undefined' && act && act === B.mata) { nextGlitch = t + 1; glitchT = Math.min(glitchT, 0); }
   if (t > nextGlitch) { glitchT = .08 + R() * .4; nextGlitch = t + .5 + R() * 2.3; blip(); }
   glitchT -= dt;
   const g = glitchT > 0;
@@ -2306,6 +2366,10 @@ function updateBlood(dt) {
   }
 }
 
+
+{ const TL = new THREE.TextureLoader(), ld = (n, srgb) => { const t = TL.load('assets/' + n + '.webp'); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 3); t.anisotropy = Math.min(8, maxAniso); if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
+  skinMat.map = ld('t_skin', true); skinMat.normalMap = ld('t_skin_n'); skinMat.normalScale = new THREE.Vector2(1.35, 1.35); skinMat.roughnessMap = ld('t_skin_r'); skinMat.roughness = 1;
+  skinMat.bumpMap = null; skinMat.clearcoat = .22; skinMat.clearcoatRoughness = .45; skinMat.sheen = .55; skinMat.sheenRoughness = .6; skinMat.sheenColor = new THREE.Color(0x3a1414); skinMat.color.setRGB(1.0, .92, .92); skinMat.needsUpdate = true; }
 
 /* ---------- monstro: junta malhas (bem menos chamadas de desenho) ---------- */
 {
@@ -2611,6 +2675,7 @@ function updateJoints(dt, t, seen) {
     else act.run(p, t, dt);
   }
 
+  mouthCouple(dt, t);
   // integra (stop-motion quando rápido) e aplica
   for (const j of joints) {
     if (!j.vel) j.vel = [0, 0, 0];
@@ -2678,6 +2743,84 @@ B.pegada = { dur: [3.6, 3.6], start() { this.k = 0; }, run(p, t) {
   mouthBlood = T0 > 1.3 ? 30 : 12; } };
 
 /* ---------- arrancar pedaço e arremessar ---------- */
+
+/* ---------- MATAR: agarra pelo peito, levanta, arranca (o roteiro mora no KILL) ---------- */
+const smo = k => k * k * (3 - 2 * k);
+const _mc = new THREE.Vector3(0, -.035, .17);
+function mouthC(out) { head.updateWorldMatrix(true, false); return out.copy(_mc).applyMatrix4(head.matrixWorld); }
+const CLAW_C = new THREE.Vector3(0, -.16, .07), _ikW = new THREE.Vector3(), _ikM = new THREE.Matrix4(), MT_LOOK = new THREE.Vector3(), IKS = { L: null, R: null };
+function clawPt(S, out) { const wr = J['wr' + S]; wr.g.updateWorldMatrix(true, false); return out.copy(CLAW_C).applyMatrix4(wr.g.matrixWorld); }
+function armFK(S, a, out) {
+  const sh = J['sh' + S], el = J['el' + S], wr = J['wr' + S], d1 = sh.damp, d2 = el.damp;
+  sh.g.rotation.set((a[0] + sh.base[0]) * d1, (a[1] + sh.base[1]) * d1, (a[2] + sh.base[2]) * d1); sh.g.updateMatrix();
+  el.g.rotation.set((a[3] + el.base[0]) * d2, (el.cur[1] + el.base[1]) * d2, (el.cur[2] + el.base[2]) * d2); el.g.updateMatrix(); wr.g.updateMatrix();
+  _ikM.multiplyMatrices(sh.g.parent.matrixWorld, sh.g.matrix).multiply(sh.g.children[0].matrix).multiply(el.g.matrix).multiply(el.g.children[0].matrix).multiply(wr.g.matrix);
+  return out.copy(CLAW_C).applyMatrix4(_ikM);
+}
+const LIMS = S => [[-2.6, 1.3], [-1.1, 1.1], S === 'R' ? [-.3, 2.5] : [-2.5, .3], [-2.4, .2]];
+function reach(S, target, spd = 28) {
+  const sh = J['sh' + S], el = J['el' + S], lim = LIMS(S);
+  const a = IKS[S] || [sh.tgt[0], sh.tgt[1], sh.tgt[2], el.tgt[0]];
+  const cost = () => armFK(S, a, _ikW).distanceToSquared(target) + .0015 * a[1] * a[1] + .0004 * (a[3] + 1) * (a[3] + 1);
+  let best = cost(), step = .22;
+  for (let it = 0; it < 18 && step > .004; it++) { let imp = false;
+    for (const i of [0, 2, 3, 1]) for (const sgn of [1, -1]) { const o = a[i]; a[i] = clamp(o + sgn * step, lim[i][0], lim[i][1]); const c = cost(); if (c < best - 1e-7) { best = c; imp = true; } else a[i] = o; }
+    if (!imp) step *= .5; }
+  IKS[S] = a; applyJoint(sh); applyJoint(el);
+  T('sh' + S, a[0], a[1], a[2], spd); T('el' + S, a[3], el.tgt[1], el.tgt[2], spd);
+}
+const _gw = new THREE.Vector3();
+B.mata = { dur: [5.4, 5.4], start() { this.k = 0; this.roar = false; this.grab = false; IKS.L = IKS.R = null; if (API.onKill) API.onKill(TG.id, AI.killK || 'cabeca'); },
+  run(p, t) {
+    const T0 = p * 5.4, M = KILL.mon(T0), kind = M.kind;
+    monster.updateMatrixWorld(true);
+    const grip = (S, v, spd) => { _gw.copy(v).applyMatrix4(monster.matrixWorld); reach(S, _gw, spd); };
+    if (M.on) MT_LOOK.copy(M.look);
+    const curl = k => eachFinger((j, SS, f, kk) => { j.tgt = [-1.25 * k + .2 * (1 - k), 0, (1 - k) * (f - 1.5) * .45 * sg(SS)]; j.spd = 32; });
+    if (T0 < .32) { // bote: inclina, garras abertas
+      T('spine1', .42, 0, 0, 22); T('spine2', .16, 0, 0, 18); T('neck', .28, 0, 0, 16); T('jaw', 1.0, 0, 0, 30); Gp('jaw', .05, 20); curl(0);
+      for (const S of SIDES) T('wr' + S, -.45, 0, sg(S) * .4, 30);
+      if (M.on) { grip('L', M.gL, 34); grip('R', M.gR, 34); }
+    } else if (T0 < 1.25) { // agarra e levanta
+      const k = smo((T0 - .32) / .93);
+      if (!this.grab) { this.grab = true; scrape(); crack(.8); }
+      T('spine1', .42 - .58 * k, 0, 0, 10); T('spine2', .16 - .26 * k, 0, 0, 10); T('neck', .25 - .05 * k, 0, 0, 10); T('jaw', .5 + Math.sin(t * 19) * .12, 0, 0, 25); Gp('jaw', .03, 10); curl(1);
+      for (const S of SIDES) T('wr' + S, -.25, 0, sg(S) * .55, 20);
+      if (M.on) { grip('L', M.gL, 30); grip('R', M.gR, 30); }
+      for (let i = 0; i < 10; i++) T('spk' + i, .8 * k, 0, 0, 10);
+    } else if (T0 < KILL.T_REL) { // o que ele faz com a pessoa
+      curl(1); for (let i = 0; i < 10; i++) T('spk' + i, .9, 0, 0, 10);
+      if (M.on) grip('L', M.gL, 30);
+      if (kind === 'come') {
+        if (M.on) grip('R', M.gR, 30);
+        if (T0 < 1.75) { T('spine1', -.16, 0, 0, 10); T('spine2', -.1, 0, 0, 10); T('neck', .15, 0, 0, 10); T('jaw', .4, 0, 0, 14); }
+        else if (T0 < 2.0) { const k = smo((T0 - 1.75) / .25); T('spine2', -.1 - .16 * k, 0, 0, 14); T('neck', .15 - .4 * k, 0, 0, 14); T('jaw', .4 + 1.5 * k, 0, 0, 24); Gp('jaw', .14 * k, 18); for (const S of SIDES) for (let i = 0; i < 6; i++) T(`rib${S}${i}`, 0, sg(S) * 1.0 * k, 0, 10); if (k > .3 && !this.gr) { this.gr = true; vocal('grito', 1.2, .7); } }
+        else if (T0 < 2.18) { T('spine2', .08, 0, 0, 20); T('neck', .2, 0, 0, 22); T('jaw', 1.92, 0, 0, 30); Gp('jaw', .15, 20); mouthBlood = 20; }
+        else { if (!this.bit) { this.bit = true; T('jaw', 0, 0, 0, 70); Gp('jaw', 0, 60); crack(.95); play('quebra', 1.6, .7); } const ch = T0 - 2.21;
+          T('spine2', .3 - .35 * Math.min(1, ch / .5), 0, 0, 8); T('neck', .65 - .6 * Math.min(1, ch / .5), 0, 0, 8); if (ch > .12) { T('jaw', .22 + .22 * Math.max(0, Math.sin(t * 15)), 0, 0, 30); if (this.k < ch * 6) { this.k++; crack(.55); } }
+          for (const S of SIDES) for (let i = 0; i < 6; i++) T(`rib${S}${i}`, 0, sg(S) * .5, 0, 6); mouthBlood = 45; }
+      } else {
+        if (M.on) grip('R', M.gR, kind === 'cabeca' && T0 > 1.5 && T0 < KILL.RIP.cabeca ? 18 : 26);
+        T('spine1', -.14, 0, 0, 8); T('spine2', -.06, kind === 'cabeca' ? -.18 : -.28, 0, 8); T('neck', .1, 0, 0, 10);
+        T('jaw', .55 + Math.sin(t * 23) * .15, 0, 0, 24);
+        if (T0 > 2.25 && T0 < 2.85) { T('jaw', 1.1, 0, 0, 20); T('neck', -.1, 0, 0, 10); if (!this.roar) { this.roar = true; growl(); } }
+        if (T0 > 2.6) T('spine2', .1, .35, 0, 12);
+      }
+    } else if (T0 < 3.9) { // larga no chão
+      T('spine1', .38, 0, 0, 12); T('spine2', .12, 0, 0, 12); T('neck', .45, 0, 0, 10); T('jaw', .7, 0, 0, 14); Gp('jaw', 0, 10);
+      eachFinger((j, SS, f) => { j.tgt = [.2, 0, (f - 1.5) * .45 * sg(SS)]; j.spd = 30; });
+      if (M.on) { grip('L', M.gL, 16); grip('R', M.gR, 16); }
+    } else { // urra em cima do corpo
+      const e = smo(Math.min(1, (T0 - 3.9) / .35)) * (1 - smo(Math.max(0, (T0 - 5.0) / .4)));
+      if (!this.roar2) { this.roar2 = true; scream(); }
+      T('spine1', .5 * e, 0, 0, 10); T('spine2', -.15 * e, 0, 0, 10); T('neck', -.4 * e, 0, 0, 10); T('jaw', (1.6 + Math.sin(t * 31) * .12) * e, 0, 0, 22); Gp('jaw', .1 * e, 14);
+      T('head', (-.25 + Math.sin(t * 40) * .07) * e, Math.sin(t * 29) * .2 * e, Math.sin(t * 23) * .15 * e, 30);
+      for (const S of SIDES) { const s = sg(S); for (let i = 0; i < 6; i++) T(`rib${S}${i}`, 0, s * 1.1 * e, 0, 10); T('sh' + S, -.6 * e, 0, s * .85 * e, 8); T('el' + S, -.7 * e, 0, 0, 8); T('wr' + S, .5 * e, 0, 0, 8); T('scap' + S, 0, 0, s * .3 * e, 8); }
+      for (let i = 0; i < 10; i++) T('spk' + i, 1.05 * e, 0, 0, 12);
+      eachFinger((j, S, f, k) => { j.tgt = [(k ? -.9 : -.3) * e, 0, k ? 0 : (f - 1.5) * .25 * sg(S) * e]; j.spd = 14; });
+      mouthBlood = Math.max(mouthBlood, 30 * e); shake = Math.max(shake, .4 * e);
+    }
+  } };
 B.arrancaBraco = { dur: [1.2, 1.2], run(p) { const S = AI.th ? AI.th.part.side : 'L', O = S === 'L' ? 'R' : 'L', s = sg(S), o = sg(O);
   if (p < .36) { T('sh' + S, -1.25, 0, s * .45, 12); T('el' + S, -.15, 0, 0, 12); T('sh' + O, -1.05, -o * .95, -o * .35, 12); T('el' + O, -1.25, 0, 0, 12); Gp('el' + S, p / .36 * .24, 9); T('spine1', .25, -s * .45, 0, 9); eachFinger((j, SS) => { if (SS === O) { j.tgt = [-1.2, 0, 0]; j.spd = 25; } }); }
   else if (p < .62) { T('sh' + O, -2.55, o * .3, o * .65, 16); T('el' + O, -1.4, 0, 0, 16); T('spine1', -.22, o * .55, 0, 10); T('spine2', -.15, o * .35, 0, 10); }
@@ -2712,6 +2855,49 @@ skinMat.needsUpdate = true; boneMat.clearcoat = .95; boneMat.clearcoatRoughness 
 
 /* ---------- corrida: tronco pra frente, braços esticados pra pegar ---------- */
 let runAmt = 0;
+/* ---------- boca: bochechas abrem junto com a mandíbula, língua se contorce, fios de carne esticam ---------- */
+let MOUTH_OVR = false;
+function mouthCouple(dt, t) {
+  if (TEST && window.__mouth != null) { T('jaw', window.__mouth, 0, 0, 60); Gp('jaw', window.__mouth > 1.4 ? .12 : 0, 60); }
+  const jo = J.jaw.tgt[0], f = clamp((jo - .5) / .85, 0, 1);
+  if (!MOUTH_OVR) { T('mdL', J.mdL.tgt[0], -1.1 * f + Math.sin(t * 9) * .05 * f, 0, 20); T('mdR', J.mdR.tgt[0], 1.1 * f - Math.sin(t * 9.4) * .05 * f, 0, 20); }
+  const tw = clamp((jo - .95) / .8, 0, 1);
+  for (let i = 0; i < 4; i++) { const j = J['tg' + i]; if (!j) continue; T('tg' + i, (.16 - .34 * tw) + Math.sin(t * (6 + tw * 5) + i * 1.4) * (.07 + .2 * tw), Math.sin(t * (4.8 + tw * 4) + i * .9) * (.05 + .28 * tw), 0, 12); }
+  strands();
+}
+const STR = []; const _sa = new THREE.Vector3(), _sb = new THREE.Vector3(), _sm = new THREE.Vector3(), _st = new THREE.Vector3(), _sn = new THREE.Vector3(), _sbn = new THREE.Vector3(), _sI = new THREE.Matrix4(), _sq = new THREE.Vector3();
+function strands() {
+  if (!STR.length) {
+    const mat = new THREE.MeshPhysicalMaterial({ color: 0x5a0c12, roughness: .08, clearcoat: 1, clearcoatRoughness: .05, transparent: true, opacity: .9, side: THREE.DoubleSide });
+    const SEG = 12, RAD = 5;
+    for (const [ux, uz, lx, lz] of [[-.086, .13, -.078, .137], [-.079, .155, -.072, .157], [-.053, .2, -.049, .2], [-.023, .223, -.021, .222], [.086, .13, .078, .137], [.079, .155, .072, .157], [.053, .2, .049, .2], [.023, .223, .021, .222]]) {
+      const g = new THREE.BufferGeometry(), pos = new Float32Array((SEG + 1) * (RAD + 1) * 3), idx = [];
+      for (let i = 0; i < SEG; i++) for (let j = 0; j < RAD; j++) { const a = i * (RAD + 1) + j, b = a + RAD + 1; idx.push(a, b, a + 1, b, b + 1, a + 1); }
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(idx);
+      const m = new THREE.Mesh(g, mat); m.frustumCulled = false; m.visible = false; head.add(m);
+      STR.push({ m, g, pos, up: new THREE.Vector3(ux, -.014, uz), lo: new THREE.Vector3(lx, .002, lz), rest: 0, broken: false, r: .0022 + R() * .0028, SEG, RAD, ph: R() * 6 });
+    }
+  }
+  if (!monster.visible) return;
+  head.updateWorldMatrix(true, false); jawJ.updateWorldMatrix(true, false); _sI.copy(head.matrixWorld).invert();
+  for (const s of STR) {
+    _sa.copy(s.up); _sb.copy(s.lo).applyMatrix4(jawJ.matrixWorld).applyMatrix4(_sI);
+    const L = _sa.distanceTo(_sb); if (!s.rest) s.rest = Math.max(.012, L);
+    const k = L / s.rest; if (k > 34) s.broken = true; if (k < 1.6) s.broken = false;
+    s.m.visible = !s.broken && L > .018; if (!s.m.visible) continue;
+    const sag = Math.min(.06, .006 + (k - 1) * .004) * (1 + .2 * Math.sin(clockT * 3 + s.ph)), r = s.r / Math.sqrt(Math.max(1, k * .45));
+    _sm.addVectors(_sa, _sb).multiplyScalar(.5); _sm.y -= sag;
+    const P = s.pos; let o = 0;
+    for (let i = 0; i <= s.SEG; i++) { const u = i / s.SEG, a = (1 - u) * (1 - u), b = 2 * (1 - u) * u, c = u * u;
+      _sq.set(_sa.x * a + _sm.x * b + _sb.x * c, _sa.y * a + _sm.y * b + _sb.y * c, _sa.z * a + _sm.z * b + _sb.z * c);
+      _st.set(2 * (1 - u) * (_sm.x - _sa.x) + 2 * u * (_sb.x - _sm.x), 2 * (1 - u) * (_sm.y - _sa.y) + 2 * u * (_sb.y - _sm.y), 2 * (1 - u) * (_sm.z - _sa.z) + 2 * u * (_sb.z - _sm.z)).normalize();
+      _sn.set(1, 0, 0); if (Math.abs(_st.x) > .9) _sn.set(0, 0, 1); _sbn.crossVectors(_st, _sn).normalize(); _sn.crossVectors(_sbn, _st).normalize();
+      const rr = r * (1 + .9 * (Math.pow(Math.abs(u - .5) * 2, 3)));   // grosso nas pontas, fino no meio
+      for (let j = 0; j <= s.RAD; j++) { const th = j / s.RAD * Math.PI * 2, cs = Math.cos(th) * rr, sn = Math.sin(th) * rr;
+        P[o++] = _sq.x + _sn.x * cs + _sbn.x * sn; P[o++] = _sq.y + _sn.y * cs + _sbn.y * sn; P[o++] = _sq.z + _sn.z * cs + _sbn.z * sn; } }
+    s.g.attributes.position.needsUpdate = true; s.g.computeVertexNormals();
+  }
+}
 function extraPose(dt, t) {
   const a2 = (n, x, y, z, k) => { const j = J[n]; if (!j) return; j.tgt[0] += x * k; j.tgt[1] += y * k; j.tgt[2] += z * k; j.spd = Math.max(j.spd, 10); };
   const ln = AI.leanAmt || 0, sd = AI.stalk.side || 1;
@@ -3163,8 +3349,8 @@ function update(dt) {
       }
     }
   }
-  if (AI.caught) { AI.catchT += dt; if (AI.catchT < 3.4) faceTo(TG.cam.x, TG.cam.z, dt, 12);
-    if (MPX.mode === 'host' && MPX.others() && AI.catchT > 5.2) { AI.caught = false; act = null; forceAct = false; tpFX(mpos, true, .8); tpAway(); setState('vagar'); AI.smellT = rnd(8, 14); AI.lock = 0; } }
+  if (AI.caught) { AI.catchT += dt; if (AI.catchT < 3.4 && act !== B.mata && lastAct !== 'mata') faceTo(TG.cam.x, TG.cam.z, dt, 12);
+    if (MPX.mode === 'host' && MPX.others() && AI.catchT > 6.2) { AI.caught = false; act = null; forceAct = false; tpFX(mpos, true, .8); tpAway(); setState('vagar'); AI.smellT = rnd(8, 14); AI.lock = 0; } }
   // berro longe (pra você saber que ele tá por aí) e aparição no canto do olho
   if (AI.active && !AI.caught && AI.st !== 'fim') {
     AI.farT -= dt; if (AI.farT <= 0) { AI.farT = rnd(18, 34) - AI.aggr * 1.5; if (AI.dist > 30 && AI.st !== 'cacar') vocal(R() < .6 ? 'berro' : 'grito', 1.8, rnd(.8, 1)); }
@@ -3195,19 +3381,21 @@ function update(dt) {
   eyeMat.color.setRGB(1.2 + AI.heat * 3.5, .14 + AI.heat * .3, .06);
   const ep = .85 + Math.sin(t * 3.1) * .1 + (R() < .02 ? -.5 : 0) + AI.heat * .4;
   const stare = (AI.st === 'espreitar' && AI.stalk.phase === 'encara') || AI.st === 'aparicao', ek = stare ? clamp(AI.dist / 9, 1, 3.4) : 1;
-  eyes.forEach(e => { if (e.isSprite) { e.material.opacity = Math.min(1, ep); e.scale.setScalar(.09 * (1 + AI.heat * 1.4) * ek); } });
+  eyes.forEach(e => { if (e.isSprite) { e.material.opacity = Math.min(.75, ep * .7); e.scale.setScalar(.03 * (1 + AI.heat * 1.1) * ek); } });
   const b = Math.sin(t * 1.05); torso.scale.set(1 + b * .02, 1 + b * .006, 1 + b * .03);
   for (const p of PARTS) if (p.pop > 0) { p.pop -= dt; partGroup(p).scale.setScalar(p.off ? .001 : 1 + Math.max(0, p.pop) * 1.2); }
   updateJoints(dt, t, false);
   // cabeça: pra onde olha
   headPivot.getWorldPosition(_hp);
-  if (AI.caught || AI.st === 'cacar' || AI.th || AI.st === 'espreitar' || AI.st === 'aparicao') AI.look.copy(TG.cam);
+  if (act === B.mata) AI.look.copy(MT_LOOK);
+  else if (AI.caught || AI.st === 'cacar' || AI.th || AI.st === 'espreitar' || AI.st === 'aparicao') AI.look.copy(TG.cam);
   else if (scanning && !AI.frozen) { AI.scanT -= dt; if (AI.scanT <= 0) { AI.scanT = rnd(.15, .35); AI.look.set(_hp.x + rs() * 20, _hp.y + rs() * 3, _hp.z + rs() * 20); } }
   else if (AI.st === 'rastro' && crumbs[AI.ci]) AI.look.set(crumbs[AI.ci].x, H(crumbs[AI.ci].x, crumbs[AI.ci].z) + .3, crumbs[AI.ci].z);
   else if (AI.st === 'ouvir') AI.look.set(AI.tgt.x, _hp.y - .4, AI.tgt.z);
   else { const ry = monster.rotation.y + Math.sin(t * .5) * .6; AI.look.set(_hp.x + Math.sin(ry) * 10, _hp.y - 1, _hp.z + Math.cos(ry) * 10); }
   if (t > AI.jerkT) { AI.jerk = (R() < .5 ? -1 : 1) * (.5 + R() * .5); AI.jerkT = t + 2.5 + R() * 5; }
   AI.jerk *= Math.pow(.02, dt);
+  if (TEST && Array.isArray(window.__mlook)) AI.look.set(...window.__mlook);
   const hj = J.head; dummy.position.copy(_hp); dummy.lookAt(AI.look);
   headPivot.parent.getWorldQuaternion(qTmp).invert(); qHead.copy(qTmp).multiply(dummy.quaternion);
   qTilt.setFromEuler(eTmp.set(hj.cur[0], hj.cur[1], Math.sin(t * .4) * .35 + AI.jerk + hj.cur[2])); qHead.multiply(qTilt);
@@ -3305,7 +3493,7 @@ function localCatch(kind) {
   if (MPX.ov && MPX.ov.k === 'catch') return;
   camera.getWorldDirection(_cf); _cf.y = 0; _cf.normalize(); let x = camera.position.x + _cf.x * 1.3, z = camera.position.z + _cf.z * 1.3; if (!canStand(x, z)) { x = mpos.x; z = mpos.z; }
   MPX.ov = { k: 'catch', t: 7, x, z, r: Math.atan2(camera.position.x - x, camera.position.z - z) }; mpos.x = x; mpos.z = z; monster.rotation.y = MPX.ov.r;
-  AI.caught = true; AI.catchT = 0; AI.killK = kind || 'cabeca'; resetParts(); act = null; forceAct = 'pegada'; scream(); scrape(); scare = 1.2; scrGl = .9; AI.hidden = false; monster.visible = true;
+  AI.caught = true; AI.catchT = 0; AI.killK = kind || 'cabeca'; resetParts(); act = null; tgLocal(); forceAct = 'mata'; scream(); scrape(); scare = 1.2; scrGl = .9; AI.hidden = false; monster.visible = true;
   later(.35, () => say('pega', { force: true, net: true, vol: 1.7 })); if (API.onCatch) API.onCatch();
 }
 function setMode(m) {
@@ -3369,9 +3557,10 @@ function shot(hits, dir, dist, from) {
 // pegou: tudo volta pro lugar e começa a cena
 function catchStart(kind) {
   if (AI.caught) return; AI.caught = true; AI.catchT = 0; resetParts(); AI.lunge = 0; AI.killK = kind || ['cabeca', 'braco', 'come'][(R() * 3) | 0];
+  { const dx = TG.x - mpos.x, dz = TG.z - mpos.z, d = Math.hypot(dx, dz); if (d > .01) { monster.rotation.y = Math.atan2(dx, dz); if ((d > 1.6 || d < .95) && canStand(TG.x - dx / d * 1.25, TG.z - dz / d * 1.25)) placeAt(TG.x - dx / d * 1.25, TG.z - dz / d * 1.25); } }
   _cf.copy(TG.dir); _cf.y = 0; _cf.normalize(); const x = TG.cam.x + _cf.x * 1.3, z = TG.cam.z + _cf.z * 1.3;
   if (canStand(x, z)) { mpos.x = x; mpos.z = z; } monster.rotation.y = Math.atan2(TG.cam.x - mpos.x, TG.cam.z - mpos.z);
-  AI.tpc = (AI.tpc || 0) + 1; forceAct = 'pegada'; scream(); scrape(); if (TG.local) { scare = 1.2; scrGl = .9; } AI.hidden = false; monster.visible = true; later(.35, () => say('pega', { force: true, vol: 1.7 }));
+  AI.tpc = (AI.tpc || 0) + 1; act = null; forceAct = 'mata'; scream(); scrape(); if (TG.local) { scare = 1.2; scrGl = .9; } AI.hidden = false; monster.visible = true; later(.35, () => say('pega', { force: true, vol: 1.7 }));
   EMIT('catch', { tg: TG.id, kk: AI.killK, x: +mpos.x.toFixed(2), z: +mpos.z.toFixed(2), r: +monster.rotation.y.toFixed(3) });
   if (TG.local && API.onCatch) API.onCatch();
 }
@@ -3384,7 +3573,7 @@ function reset(x, z) {
   setState('vagar');
 }
 const API = {
-  monster, update, hear, crumb, spot, reset, AI, crumbs, PROJ, PARTS, catchStart, catchLocal, hostPhit, glitchTo, MPX, TG, snapshot, pushSnap, pushEv, setMode, netCaught, netShot, localDist: 99, onNetEv: null,
+  monster, update, hear, crumb, spot, reset, AI, crumbs, PROJ, PARTS, catchStart, catchLocal, hostPhit, clawPt, mouthC, claw: S => J['wr' + S].g, onKill: null, glitchTo, MPX, TG, snapshot, pushSnap, pushEv, setMode, netCaught, netShot, localDist: 99, onNetEv: null,
   get chasingMe() { return AI.st === 'cacar' && (MPX.mode === 'solo' || TG.id === MPX.me || TG.id === 'me'); }, startThrow, startStalk, hitTest, shot, startApparition, jumpScare, behindYou, say,
   onCatch: null, onSpot: null, onHit: null, onVomit: null, onThrow: null, onPeekSeen: null, onSay: null, onShot: null,
   get glitch() { return scrGl; },
@@ -3534,6 +3723,7 @@ function ending() {
   TOB.desmontar(); hint('A chuva tá passando…', 6);
 }
 function respawn() {
+  if (GAME.av && GAME.av.kill) KILL.release(GAME.av); GAME.kill = null; DC.on = false; if (GAME.av) { GAME.av.holder.visible = GAME.av.sh.visible = false; }
   const crowd = MP.on && MP.others();
   P.x = crowd ? rnd(-2.5, 2.5) : 0; P.z = crowd ? 10 + rnd(-2, 2) : 10; P.yaw = Math.atan2(-POND.x, -(POND.z - 10)); P.pitch = -.05; P.vy = 0; P.yOff = 0; P.run = false; $('runb').classList.remove('sel');
   P.hp = 3; P.slowT = 0; P.kx = P.kz = 0; hpUI(); GAME.bS = GAME.bV = GAME.rf = GAME.blk = 0; GAME.slow = 1; GAME.bit = false; GAME.cs = 0; GAME.tin = false;
@@ -3545,6 +3735,7 @@ function respawn() {
 function gameStart() {
   if (GAME.st !== 'menu') return;
   GAME.st = 'jogo'; GAME.notes = 0; notesUI(); P.hp = 3; hpUI();
+  if (!GAME.av) GAME.av = AVT.create(MP.me.c, '', { hidden: true });
   if (!(MP.on && MP.others())) { const [x, z] = farSpot(85, 115); TOB.reset(x, z); TOB.AI.smellT = 32; }
   later(1.2, () => hint('Ache os 5 bilhetes espalhados pelo pasto.', 4.5));
   later(6.2, () => hint('Tem alguém aqui. Ele não enxerga: ouve teus passos e segue o rastro no capim.', 5.2));
@@ -3583,7 +3774,7 @@ GAME.onSwim = () => hintOnce('nado', 'Nadando, a espingarda não atira.', 3.5);
 TOB.onCatch = () => { // PEGOU: começa a cena
   if (['menu', 'fim', 'morto', 'pego'].includes(GAME.st)) return;
   if (GAME.st === 'lendo') { $('paper').classList.remove('on'); GAME.st = GAME.prev; }
-  if (GAME.st !== 'caindo') GAME.prev = GAME.st; GAME.st = 'pego'; GAME.deadT = 0; GAME.cam0.copy(camera.position); GAME.camEnd.copy(camera.position); GAME.bit = false; GAME.cs = 0;
+  if (GAME.st !== 'caindo') GAME.prev = GAME.st; GAME.st = 'pego'; GAME.deadT = 0; DC.on = false; GAME.kill = null; GAME.cam0.copy(camera.position); GAME.camEnd.copy(camera.position); GAME.bit = false; GAME.cs = 0;
   playSnd('susto', { vol: 1.2 }); $('hint2').classList.remove('on'); document.body.classList.add('dead'); $('ler').classList.remove('on');
 };
 $('ler').addEventListener('pointerdown', e => { e.stopPropagation(); if (GAME.near >= 0) readNote(GAME.near); });
@@ -3595,11 +3786,58 @@ addEventListener('keydown', e => { if (e.code === 'KeyE' && GAME.near >= 0) read
 /* ---------- a cena de quando ele te pega ---------- */
 const _gv = new THREE.Vector3(), _gf = new THREE.Vector3(), _ga = new THREE.Vector3(), _gb = new THREE.Vector3(), _gp = new THREE.Vector3(), _gz = new THREE.Vector3();
 const smo = k => k * k * (3 - 2 * k);
+// câmera da morte: começa nos teus olhos (ele te levantando até a cara dele) e corta pra fora, pra ver tudo
+const DC = { on: false, ang: 0, pos: new THREE.Vector3(), tgt: new THREE.Vector3(), fov: 0, punch: 0, cut: false };
+const _gt = new THREE.Vector3(), _gw = new THREE.Vector3();
+function clearLine(ax, az, bx, bz) {
+  if (CASA.wallOcc(ax, az, bx, bz)) return false;
+  const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz;
+  for (const t of trees) { if (Math.abs(t.x - bx) > 6 && Math.abs(t.x - ax) > 6) continue; const k = clamp(((t.x - ax) * dx + (t.z - az) * dz) / L2, 0, 1), px = ax + dx * k - t.x, pz = az + dz * k - t.z; if (px * px + pz * pz < (.45 + t.s * .25) ** 2) return false; }
+  return true;
+}
+function deathCam(dt, T, K) {
+  const mon = TOB.monster.position, ry = TOB.monster.rotation.y, kind = K.kind, rip = KILL.RIP[kind];
+  TOB.head(_gv);
+  if (!DC.on) { DC.on = true; DC.cut = false; DC.ang = 1.35;
+    for (const a of [1.35, -1.35, 1.9, -1.9, .85, -.85, 2.5, -2.5]) { const ang = ry + a, cx = mon.x + Math.sin(ang) * 3.7, cz = mon.z + Math.cos(ang) * 3.7; if (clearLine(mon.x, mon.z, cx, cz) && !(H(cx, cz) < WATER - .6)) { DC.ang = a; break; } }
+    DC.fov = FOV0 - 6; DC.pos.set(1e9, 0, 0); }
+  const fell = K.fall && K.fall.t > .2;
+  // alvo: entre a cara dele e o peito da pessoa; depois, o corpo no chão
+  if (!fell) _gt.copy(_gv).lerp(K.chestW, .55); else { K.I.kb.sp2.getWorldPosition(_gw); _gt.lerp(_gw, Math.min(1, dt * 4)); }
+  const a = ry + DC.ang + (T - 1.05) * .085 * Math.sign(DC.ang);
+  const rad = fell ? 2.2 : T > rip - .25 && T < rip + .6 ? 2.75 : 3.5;
+  if (fell) { const gb = Math.max(H(_gt.x, _gt.z), CASA.floorAt(_gt.x, _gt.z)); _gt.y += (gb + .25 - _gt.y) * Math.min(1, dt * 2); }
+  const gx = _gt.x + Math.sin(a) * rad, gz = _gt.z + Math.cos(a) * rad, gy = Math.max(H(gx, gz), CASA.floorAt(gx, gz), WATER, _gt.y - 1) + (fell ? 1.55 : 1.45);
+  if (DC.pos.x > 1e8) DC.pos.set(gx, gy, gz); else DC.pos.lerp(_gw.set(gx, gy, gz), Math.min(1, dt * (T > rip - .25 && T < rip + .2 ? 6 : 2.6)));
+  if (T >= rip && !DC.cut) { DC.cut = true; DC.punch = 1; GAME.rf = .7; heartbeat(1); }
+  DC.punch = Math.max(0, DC.punch - dt * 2.2);
+  const fov = FOV0 - 10 - 12 * DC.punch;
+  camera.position.copy(DC.pos); camera.lookAt(_gt);
+  const shk = .006 + DC.punch * .05; camera.rotation.x += (Math.random() - .5) * shk; camera.rotation.y += (Math.random() - .5) * shk;
+  camera.rotateZ(Math.sin(T * .9) * .03);
+  if (Math.abs(camera.fov - fov) > .01) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  GAME.slow = MP.on ? 1 : (T > rip - .12 && T < rip + .35 ? .45 : 1);
+}
 function catchCam(dt) {
-  const T = GAME.deadT; TOB.head(_gv); TOB.fwd(_gf);
+  const T = GAME.deadT, K = GAME.kill, body = K && !K.ghost && K.I && K.I.ready;
+  TOB.head(_gv); TOB.fwd(_gf);
+  if (body && T >= 1.05) { K.fp = false; deathCam(dt, T, K);
+    if (T > 4.9) GAME.blk = Math.min(1, GAME.blk + dt * 1.6); if (T > 3.4 && !GAME.tin) { GAME.tin = true; tinnitus(); }
+    if (T > 5.6) { GAME.st = 'morto'; GAME.slow = 1; $('deadN').textContent = `${GAME.notes} de 5 bilhetes`; $('dead').classList.add('on'); }
+    return; }
+  let fov = FOV0, roll = 0, shk = 0;
+  if (body) { // primeira pessoa: os teus olhos, na garra dele
+    K.fp = true; K.I.kb.head.getWorldPosition(_gp); _gp.y += .08; _ga.copy(_gv).sub(_gp).normalize(); _gp.addScaledVector(_ga, .1);
+    fov = FOV0 - 6 * smo(Math.min(1, T / .4)); roll = Math.sin(T * 3.7) * .12; shk = T < .35 ? .05 : .018;
+    camera.position.copy(_gp); camera.lookAt(_gv.x, _gv.y - .05, _gv.z); camera.rotateZ(roll);
+    camera.rotation.x += (Math.random() - .5) * shk; camera.rotation.y += (Math.random() - .5) * shk;
+    if (Math.abs(camera.fov - fov) > .01) { camera.fov = fov; camera.updateProjectionMatrix(); }
+    if (T - dt < .35 && T >= .35) playSnd('pancada', { vol: 1.2, rate: .9 });
+    if (T > .9) GAME.blk = Math.min(.85, (T - .9) * 6); 
+    return; }
+  if (GAME.blk > 0 && T > .9 && T < 1.2) GAME.blk = 0;
   const lift = _ga.copy(_gv).addScaledVector(_gf, .95); lift.y -= .24;     // te levanta até a cara dele
   const close = _gb.copy(_gv).addScaledVector(_gf, .5); close.y -= .1;    // puxa pra boca
-  let fov = FOV0, roll = 0, shk = 0;
   if (T < .35) { const k = smo(T / .35); _gp.copy(GAME.cam0).addScaledVector(_gf, .32 * k); _gp.y += .06 * k; fov = FOV0 - 8 * k; shk = .05; roll = .1 * k; }
   else if (T < 1.3) { const k = smo((T - .35) / .95); _gp.copy(GAME.cam0).addScaledVector(_gf, .32).lerp(lift, k); _gp.x += Math.sin(T * 7.3) * .05 * k; _gp.y += Math.sin(T * 5.1) * .06 * k; fov = FOV0 - 8; roll = Math.sin(T * 3.7) * .14 * k; shk = .012; }
   else if (T < 2.2) { const k = smo((T - 1.3) / .9); _gp.copy(lift).lerp(close, k); fov = FOV0 - 8 - 10 * k; roll = Math.sin(T * 2.6) * .1; shk = .008 + k * .01; GAME.slow = .5;
@@ -4433,17 +4671,41 @@ function handFrame(H) { const y = new THREE.Vector3(...H.Y).normalize(), z = new
 let GRIP = null;
 function grips() { if (!GRIP) GRIP = { L: { p: new THREE.Vector3(...GUN.HPOSE.L.wrist), q: handFrame(GUN.HPOSE.L), flex: GUN.HPOSE.L.pose.flex, pol: GUN.HPOSE.L.pose.pol }, R: { p: new THREE.Vector3(...GUN.HPOSE.R.wrist), q: handFrame(GUN.HPOSE.R), flex: GUN.HPOSE.R.pose.flex, pol: GUN.HPOSE.R.pose.pol } }; return GRIP; }
 const GBASE = { x: .09, y: -.106, z: -.305, rx: .018, ry: .034, rz: -.07 };
+/* ---------- sangue na roupa: mancha que cresce do ferimento e escorre pra baixo (espaço da pose de molde, em cm) ---------- */
+function bloodify(m, u) {
+  m.userData.blood = true;
+  m.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, u);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vBP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvBP = position;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vBP; uniform vec3 uW, uW2; uniform float uR, uR2;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        float bnz = sin(vBP.x * .23 + vBP.z * .11) * sin(vBP.y * .19 + vBP.z * .07) * 3.5 + sin(vBP.x * .9 + vBP.y * .7) * 1.3;
+        float drip = .55 + .45 * sin(vBP.x * .55 + vBP.y * .31) * sin(vBP.y * .47 - vBP.x * .2);
+        float bm = uR > .1 ? smoothstep(uR, uR - 7., distance(vBP, uW) - max(0., uW.z - vBP.z) * drip + bnz) : 0.;
+        bm = max(bm, uR2 > .1 ? smoothstep(uR2, uR2 - 6., distance(vBP, uW2) - max(0., uW2.z - vBP.z) * .35 * drip + bnz) : 0.);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.07, .0, .003), bm * .94);`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .2, bm);');
+  };
+  m.customProgramCacheKey = () => 'avBlood1';
+  return m;
+}
 /* ---------- um corpo ---------- */
-function create(type, name) {
+function create(type, name, opt = {}) {
   type = clamp(type | 0, 0, TYPES.length - 1);
   const holder = new THREE.Group(); scene.add(holder);
   const sh = new THREE.Mesh(shadowGeo, shadowMat); sh.renderOrder = 2; scene.add(sh);
   const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: nameTex(name || ''), transparent: true, depthTest: false, depthWrite: false, fog: false })); tag.scale.set(.9, .225, 1); tag.renderOrder = 9; scene.add(tag);
   const fire = new THREE.Sprite(new THREE.SpriteMaterial({ map: fireTex, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, toneMapped: false, color: new THREE.Color(2.2, 1.4, .7) })); fire.visible = false; scene.add(fire);
-  const I = { holder, sh, tag, fire, type, name, ready: false, phase: 0, legYaw: 0, aimP: 0, runK: 0, gunK: 0, fireT: 0, stepD: 0, dir: 1, w: { idle: 1, walk: 0, run: 0, spr: 0 }, gun: null, fade: 1 };
+  if (opt.hidden) holder.visible = sh.visible = tag.visible = false;
+  const I = { holder, sh, tag, fire, type, name, ready: false, hidden: !!opt.hidden, phase: 0, legYaw: 0, aimP: 0, runK: 0, gunK: 0, fireT: 0, stepD: 0, dir: 1, w: { idle: 1, walk: 0, run: 0, spr: 0 }, gun: null, fade: 1 };
   Promise.all([loadType(type), loadAnims()]).then(([g, clips]) => {
     if (I.dead) return;
     const body = SkeletonUtils.clone(g.scene); body.rotation.y = Math.PI; holder.add(body); I.body = body;
+    // material próprio (com sangue) e onde ficam pescoço, ombros e peito no molde
+    const u = { uW: { value: new THREE.Vector3() }, uR: { value: 0 }, uW2: { value: new THREE.Vector3() }, uR2: { value: 0 } }; let sk = null;
+    body.traverse(o => { if (!o.isSkinnedMesh) return; sk = sk || o; if (o.material && o.material.name !== 'cabelo') o.material = bloodify(o.material.clone(), u); });
+    const bindPos = n => { const i = sk.skeleton.bones.findIndex(b => b.name === n); if (i < 0) return new THREE.Vector3(); return new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().copy(sk.skeleton.boneInverses[i]).invert()).applyMatrix4(sk.bindMatrixInverse); };
+    I.blood = { u, neck: bindPos('Bip01_Head'), shoulderR: bindPos('Bip01_R_UpperArm'), shoulderL: bindPos('Bip01_L_UpperArm'), chest: bindPos('Bip01_Spine2'), grow: 0, chestOn: 0 };
     const B = n => body.getObjectByName(n); I.bip = B('Bip01'); I.restY = I.bip.position.y;
     I.b = { pelvis: B('Bip01_Pelvis'), sp: B('Bip01_Spine'), sp1: B('Bip01_Spine1'), sp2: B('Bip01_Spine2'), neck: B('Bip01_Neck'), head: B('Bip01_Head'),
       uaL: B('Bip01_L_UpperArm'), faL: B('Bip01_L_Forearm'), haL: B('Bip01_L_Hand'), uaR: B('Bip01_R_UpperArm'), faR: B('Bip01_R_Forearm'), haR: B('Bip01_R_Hand') };
@@ -4462,6 +4724,7 @@ function setName(I, n) { if (n === I.name) return; I.name = n; I.tag.material.ma
 function dispose(I) { I.dead = true; scene.remove(I.holder); scene.remove(I.sh); scene.remove(I.tag); scene.remove(I.fire); if (I.gun) scene.remove(I.gun); I.tag.material.map.dispose(); if (I.mixer) I.mixer.stopAllAction(); }
 // S: estado interpolado { x, y, z, yaw, pitch, vx, vz, gun, swim, dead, run }
 function update(I, S, dt) {
+  if (I.kill) return;
   const vis = !S.dead && I.fade > .02; I.holder.visible = I.sh.visible = vis && I.ready; I.tag.visible = vis;
   I.holder.position.set(S.x, S.y, S.z); I.holder.rotation.y = S.yaw;
   const gy = Math.max(H(S.x, S.z), CASA.floorAt(S.x, S.z)); I.sh.position.set(S.x, gy + .03, S.z); I.sh.visible = I.sh.visible && S.y - gy < 1 && H(S.x, S.z) > WATER - .05;
@@ -4527,7 +4790,447 @@ function update(I, S, dt) {
 function shoot(I) { I.fireT = .07; if (!I.gun) return; I.fire.position.set(0, 0, -.74).applyMatrix4(I.gun.matrixWorld); return I.fire.position; }
 function muzzle(I, out) { if (!I.gun) return null; return out.set(0, 0, -.74).applyMatrix4(I.gun.matrixWorld); }
 function preload(types) { loadAnims(); for (const t of types) loadType(t); }
-return { TYPES, create, update, dispose, setName, shoot, muzzle, preload, spat3, loadAnims, _grips: grips };
+return { TYPES, create, update, dispose, setName, shoot, muzzle, preload, spat3, loadAnims, ik2, bloodify, _grips: grips };
+})();
+/* =========================================================
+   SANGUE DAS MORTES: gotas que esticam com a velocidade, jato
+   arterial pulsando no compasso do coração, respingos que viram
+   mancha no chão, poça que cresce devagar e brilha molhada.
+   Texturas feitas pra isso (assets/b_*.webp).
+   ========================================================= */
+const BLOOD = (() => {
+const TL = new THREE.TextureLoader();
+function tx(n, srgb) { const t = TL.load('assets/' + n + '.webp'); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = Math.min(4, maxAniso); return t; }
+const TX = { splat: tx('b_splat', true), splatN: tx('b_splat_n'), pool: tx('b_pool', true), poolN: tx('b_pool_n'), spat: tx('b_spatter', true), gore: tx('gore', true), goreN: tx('gore_n') };
+const V = () => new THREE.Vector3(), _a = V(), _b = V(), _c = V(), _q = new THREE.Quaternion();
+
+/* ---------- gotas: quadradinhos esticados na direção do movimento (uma chamada de desenho) ---------- */
+const N = 1100;
+const geo = new THREE.InstancedBufferGeometry(); geo.index = new THREE.PlaneGeometry(1, 1).index; geo.setAttribute('position', new THREE.PlaneGeometry(1, 1).getAttribute('position')); geo.setAttribute('uv', new THREE.PlaneGeometry(1, 1).getAttribute('uv'));
+const aP = new Float32Array(N * 3), aV = new Float32Array(N * 3), aS = new Float32Array(N * 2);
+const iP = new THREE.InstancedBufferAttribute(aP, 3).setUsage(THREE.DynamicDrawUsage), iV = new THREE.InstancedBufferAttribute(aV, 3).setUsage(THREE.DynamicDrawUsage), iS = new THREE.InstancedBufferAttribute(aS, 2).setUsage(THREE.DynamicDrawUsage);
+geo.setAttribute('iP', iP); geo.setAttribute('iV', iV); geo.setAttribute('iS', iS); geo.instanceCount = 0;
+const mat = new THREE.ShaderMaterial({
+  uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uLit: { value: 1 } }]), fog: true, transparent: true, depthWrite: false,
+  vertexShader: `attribute vec3 iP, iV; attribute vec2 iS; varying vec2 vUv; varying float vA; varying float vL;
+    #include <fog_pars_vertex>
+    void main() { vUv = uv; vA = iS.y;
+      vec4 mvPosition = modelViewMatrix * vec4(iP, 1.); vec3 vv = (modelViewMatrix * vec4(iV, 0.)).xyz;
+      vec2 d = vv.xy; float sp = length(d); d = sp > 1e-4 ? d / sp : vec2(0., 1.);
+      float len = iS.x + sp * .028; vL = len / iS.x;
+      mvPosition.xy += d * position.y * len + vec2(-d.y, d.x) * position.x * iS.x;
+      gl_Position = projectionMatrix * mvPosition;
+      #include <fog_vertex>
+    }`,
+  fragmentShader: `uniform float uLit; varying vec2 vUv; varying float vA; varying float vL;
+    #include <fog_pars_fragment>
+    void main() { vec2 q = (vUv - .5) * 2.; float r = length(q); if (r > 1.) discard;
+      float a = smoothstep(1., .55, r) * vA;
+      vec3 c = mix(vec3(.62, .02, .03), vec3(.26, 0., .01), smoothstep(.05, 1., r));
+      float spec = smoothstep(.42, .0, length(q - vec2(-.25, .35))) * .7 / max(1., vL * .45);
+      gl_FragColor = vec4((c + spec * vec3(.55, .32, .3)) * uLit, a);
+      #include <fog_fragment>
+    }`
+});
+const pts = new THREE.Mesh(geo, mat); pts.frustumCulled = false; pts.renderOrder = 3; scene.add(pts);
+const PS = []; for (let i = 0; i < N; i++) PS.push({ p: V(), v: V(), s: 0, life: 0, max: 1, splat: 0 });
+let k0 = 0;
+function drop(p, v, size, life, splatP) { const q = PS[k0++ % N]; q.p.copy(p); q.v.copy(v); q.s = size; q.life = q.max = life; q.splat = splatP; }
+// estouro: n gotas saindo pra todo lado em volta de uma direção
+function burst(p, dir, n, spd = 4, spread = .6, size = .03) {
+  for (let i = 0; i < n; i++) { _a.set(rs(), rs(), rs()).normalize().multiplyScalar(spread); _b.copy(dir).add(_a).normalize().multiplyScalar(spd * rnd(.35, 1.15));
+    drop(p, _b, size * rnd(.55, 1.6), rnd(.8, 1.7), .4); }
+}
+// jato: fiozinho contínuo numa direção
+function jet(p, dir, n, spd, size = .024, spread = .1) {
+  for (let i = 0; i < n; i++) { _a.set(rs(), rs(), rs()).multiplyScalar(spread); _b.copy(dir).add(_a).normalize().multiplyScalar(spd * rnd(.82, 1.12));
+    _c.copy(p).addScaledVector(_b, rnd(0, .02)); drop(_c, _b, size * rnd(.7, 1.35), rnd(1, 1.8), .3); }
+}
+
+/* ---------- manchas e poças no chão ---------- */
+function decalMat(map, nmap, off) {
+  const m = new THREE.MeshStandardMaterial({ map, normalMap: nmap, transparent: true, depthWrite: false, roughness: .14, metalness: .05, envMapIntensity: 1.3, emissive: 0x220303, emissiveMap: map,
+    polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, normalScale: new THREE.Vector2(.9, .9) });
+  if (off) { m.onBeforeCompile = sh => { sh.uniforms.uOff = { value: off }; sh.vertexShader = sh.vertexShader.replace('#include <uv_pars_vertex>', '#include <uv_pars_vertex>\nuniform vec2 uOff;').replace('#include <uv_vertex>', '#include <uv_vertex>\n#ifdef USE_MAP\nvMapUv = vMapUv * .5 + uOff;\n#endif\n#ifdef USE_NORMALMAP\nvNormalMapUv = vNormalMapUv * .5 + uOff;\n#endif'); };
+    m.customProgramCacheKey = () => 'splatAtlas'; }
+  return m;
+}
+const SPLAT_M = [[0, .5], [.5, .5], [0, 0], [.5, 0]].map(o => decalMat(TX.splat, TX.splatN, new THREE.Vector2(...o)));
+const POOL_M = decalMat(TX.pool, TX.poolN, null), SPAT_M = decalMat(TX.spat, null, null);
+const dGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+const DEC = []; let dk = 0;
+for (let i = 0; i < 90; i++) { const m = new THREE.Mesh(dGeo, SPLAT_M[0]); m.visible = false; m.receiveShadow = true; m.renderOrder = 1; scene.add(m); DEC.push({ m, s: 0, s1: 0, grow: 0, t: 0, life: 0, pool: false }); }
+function groundY(x, z) { return Math.max(H(x, z), CASA.floorAt(x, z)); }
+function place(x, z, size, mat, grow, life, pool) {
+  const gy = groundY(x, z); if (H(x, z) < WATER - .02 && CASA.floorAt(x, z) < WATER) return null; // na água some
+  const d = DEC[dk++ % DEC.length]; d.m.material = mat; d.m.position.set(x, gy + .018 + (dk % 40) * .0004, z); d.m.rotation.set(0, Math.random() * 6.283, 0);
+  d.s = size * .08; d.s1 = size; d.grow = grow; d.t = 0; d.life = life; d.pool = pool; d.m.scale.setScalar(d.s); d.m.visible = true; return d;
+}
+const splat = (x, z, size = .3) => place(x, z, size, SPLAT_M[(Math.random() * 4) | 0], .12, 240, false);
+const pool = (x, z, size = 1.4, grow = 7) => place(x, z, size, POOL_M, grow, 300, true);
+const spat = (x, z, size = .5) => place(x, z, size, SPAT_M, .15, 240, false);
+
+/* ---------- jato arterial preso num osso: pulsa, enfraquece, vira pingo ---------- */
+const EM = [];
+// obj: osso/objeto; off: ponto local; dir: direção local de saída; dur: segundos
+function artery(obj, off, dir, dur = 5, power = 1) { const e = { obj, off: off.clone(), dir: dir.clone().normalize(), t: 0, dur, power, acc: 0, poolAt: 0 }; EM.push(e); return e; }
+function stopArtery(e) { const i = EM.indexOf(e); if (i >= 0) EM.splice(i, 1); }
+const _w = V(), _wd = V(), _m3 = new THREE.Matrix3();
+
+function update(dt) {
+  // jatos
+  for (let i = EM.length - 1; i >= 0; i--) {
+    const e = EM[i]; e.t += dt; if (e.t > e.dur || !e.obj.parent) { EM.splice(i, 1); continue; }
+    e.obj.updateWorldMatrix(true, false); _w.copy(e.off).applyMatrix4(e.obj.matrixWorld); _wd.copy(e.dir).transformDirection(e.obj.matrixWorld);
+    const life = 1 - e.t / e.dur, beat = Math.pow(Math.max(0, Math.sin(e.t * 11.4)), 4), str = e.power * life * life;
+    e.acc += dt * (22 + 230 * beat * str); const n = Math.floor(e.acc); e.acc -= n;
+    if (n > 0) jet(_w, _wd, Math.min(n, 16), 1.2 + 5.8 * beat * str, .02 + .016 * str, .1 + .2 * (1 - str));
+    if (Math.random() < dt * 7) drop(_w, _b.set(rs() * .2, -.3, rs() * .2), .02, 1.2, .5);
+  }
+  // gotas
+  let n = 0; const ref = WX && WX.flash ? 1 + WX.flash * 1.4 : 1;
+  for (let i = 0; i < N; i++) {
+    const q = PS[i]; if (q.life <= 0) continue;
+    q.life -= dt; q.v.y -= 9.8 * dt; q.v.multiplyScalar(1 - Math.min(.5, dt * .35)); q.p.addScaledVector(q.v, dt);
+    const gy = groundY(q.p.x, q.p.z);
+    if (q.p.y <= gy + .01) { if (H(q.p.x, q.p.z) > WATER - .01 || CASA.floorAt(q.p.x, q.p.z) > WATER) { if (Math.random() < q.splat) splat(q.p.x, q.p.z, .07 + q.s * 7 + Math.random() * .12); } q.life = 0; continue; }
+    const j = n * 3; aP[j] = q.p.x; aP[j + 1] = q.p.y; aP[j + 2] = q.p.z; aV[j] = q.v.x; aV[j + 1] = q.v.y; aV[j + 2] = q.v.z;
+    aS[n * 2] = q.s; aS[n * 2 + 1] = Math.min(1, q.life / q.max * 3); n++;
+  }
+  geo.instanceCount = n; if (n) { iP.needsUpdate = iV.needsUpdate = iS.needsUpdate = true; iP.addUpdateRange && 0; }
+  mat.uniforms.uLit.value = .95 * ref;
+  // manchas crescem (a poça bem devagar, com curva) e somem bem depois
+  for (const d of DEC) { if (!d.m.visible) continue; d.t += dt; const k = d.grow > 0 ? 1 - Math.pow(1 - Math.min(1, d.t / d.grow), d.pool ? 2.2 : 3) : 1; d.m.scale.setScalar(d.s + (d.s1 - d.s) * k);
+    if (d.t > d.life) d.m.visible = false; }
+}
+/* ---------- carne do corte: tampa com fibra, gordura e osso ---------- */
+const GORE_M = new THREE.MeshStandardMaterial({ map: TX.gore, normalMap: TX.goreN, roughness: .22, metalness: .05, envMapIntensity: 1.1 });
+const capGeo = (() => { const g = new THREE.SphereGeometry(1, 22, 8, 0, Math.PI * 2, 0, Math.PI / 2); const p = g.attributes.position, uv = g.attributes.uv;
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i); p.setY(i, y * .32 + (Math.sin(x * 9) * Math.cos(z * 7)) * .06 * y); uv.setXY(i, x * .5 + .5, z * .5 + .5); }
+  g.computeVertexNormals(); return g; })();
+function cap(r) { const m = new THREE.Mesh(capGeo, GORE_M); m.scale.set(r, r, r); return m; }
+return { burst, jet, drop, splat, pool, spat, artery, stopArtery, update, cap, GORE_M, TX };
+})();
+/* =========================================================
+   AS MORTES, VISTAS DE FORA. O Tobias agarra pelo peito, levanta
+   até a cara dele e:
+     'come'   — enfia a cabeça da pessoa na bocona e arranca na mordida
+     'cabeca' — segura o corpo com uma garra e arranca a cabeça com a outra
+     'braco'  — puxa o braço até soltar do ombro
+   A pessoa se debate (pernas chutando, mãos nas garras dele, grito),
+   o corte sai de verdade da malha do corpo, o sangue jorra no
+   compasso do coração e encharca a roupa, o corpo cai mole no chão
+   e fica lá — até a pessoa voltar, e aí vira cadáver por um tempo.
+   ========================================================= */
+const KILL = (() => {
+const V = () => new THREE.Vector3(), Q = () => new THREE.Quaternion();
+const _a = V(), _b = V(), _c = V(), _d = V(), _e = V(), _f = V(), _q = Q(), _q2 = Q(), _qp = Q(), _m = new THREE.Matrix4(), _mi = new THREE.Matrix4(), _X = new THREE.Vector3(1, 0, 0), _Y = new THREE.Vector3(0, 1, 0);
+const vF = V(), vR = V(), vU = V();
+const smo = k => k * k * (3 - 2 * k), seg = (t, a, b) => clamp((t - a) / (b - a), 0, 1);
+const LIST = [], CORPSES = [];
+const T_REL = 3.3, T_END = 5.4;
+const RIP = { come: 2.2, cabeca: 2.05, braco: 2.0 };
+const GRAB = [0, 1.6, 1.0], HOLD = [0, 2.08, .76], MOUTH = [0, 2.2, .68];
+const L3 = (o, a, b, k) => o.set(a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k);
+let MON = null; // a morte que o monstro tá fazendo agora (ou uma "fantasma", sem corpo, pra ele seguir o roteiro)
+
+/* ---------- roteiro: onde fica o peito da pessoa (no espaço do monstro) a cada instante ---------- */
+function chestAt(kind, T, s0, o) {
+  if (T < .3) o.copy(s0);
+  else if (T < .52) { const k = smo(seg(T, .3, .52)); o.set(s0.x + (GRAB[0] - s0.x) * k, s0.y + (GRAB[1] - s0.y) * k, s0.z + (GRAB[2] - s0.z) * k); }
+  else if (T < 1.25) L3(o, GRAB, HOLD, smo(seg(T, .52, 1.25)));
+  else if (kind === 'come') L3(o, HOLD, MOUTH, smo(seg(T, 1.25, 1.8)));
+  else o.set(...HOLD);
+  if (T > .35 && T < T_REL) { const sh = T < RIP[kind] ? 1 : .45; o.x += Math.sin(T * 13.1) * .014 * sh; o.y += Math.sin(T * 9.7) * .012 * sh; o.z += Math.sin(T * 7.3) * .01 * sh; }
+  return o;
+}
+
+function biteAdj(K, T, c) { if (!K || K.kind !== 'come' || !K.bite) return c; const k = T < 1.98 ? 0 : T < 2.17 ? smo((T - 1.98) / .19) : T < 2.32 ? 1 : 1 - smo((T - 2.32) / .4); return c.lerp(K.bite, k); }
+/* ---------- ossos ---------- */
+function bonesOf(I) {
+  if (I.kb) return I.kb;
+  const B = n => I.body.getObjectByName(n);
+  const kb = { pelvis: B('Bip01_Pelvis'), sp: B('Bip01_Spine'), sp1: B('Bip01_Spine1'), sp2: B('Bip01_Spine2'), neck: B('Bip01_Neck'), head: B('Bip01_Head'), jaw: B('Bip01_MJaw') };
+  for (const S of ['L', 'R']) { kb['cl' + S] = B(`Bip01_${S}_Clavicle`); kb['ua' + S] = B(`Bip01_${S}_UpperArm`); kb['fa' + S] = B(`Bip01_${S}_Forearm`); kb['ha' + S] = B(`Bip01_${S}_Hand`); kb['fi' + S] = B(`Bip01_${S}_Finger2`);
+    kb['th' + S] = B(`Bip01_${S}_Thigh`); kb['ca' + S] = B(`Bip01_${S}_Calf`); kb['ft' + S] = B(`Bip01_${S}_Foot`); kb['to' + S] = B(`Bip01_${S}_Toe0`); }
+  kb.list = []; I.body.traverse(o => { if (o.isBone) kb.list.push(o); });
+  return I.kb = kb;
+}
+function rotW(bone, axis, ang) { if (!bone || !ang) return; bone.parent.getWorldQuaternion(_qp).invert(); _a.copy(axis).applyQuaternion(_qp).normalize(); _q.setFromAxisAngle(_a, ang); bone.quaternion.premultiply(_q); bone.updateMatrixWorld(true); }
+// gira o osso pra que ele aponte (até o filho) na direção dada, no mundo
+function aim(bone, child, dir, k = 1) {
+  if (!bone || !child) return;
+  bone.getWorldPosition(_a); child.getWorldPosition(_b); _c.subVectors(_b, _a); if (_c.lengthSq() < 1e-10) return; _c.normalize();
+  _q.setFromUnitVectors(_c, _d.copy(dir).normalize()); if (k < 1) _q.slerp(_q2.identity(), 1 - k);
+  bone.getWorldQuaternion(_q2); _q2.premultiply(_q); bone.parent.getWorldQuaternion(_qp).invert(); bone.quaternion.copy(_qp.multiply(_q2)); bone.updateMatrixWorld(true);
+}
+const dirOf = (o, a, b, c, ka, kb2, kc) => o.set(0, 0, 0).addScaledVector(a, ka).addScaledVector(b, kb2).addScaledVector(c, kc).normalize();
+
+/* ---------- partes do corpo: triângulos de cada região (cabeça, braço) ---------- */
+const REG = new Map();
+function region(mesh, root) {
+  const key = mesh.geometry.uuid + root; if (REG.has(key)) return REG.get(key);
+  const g = mesh.geometry, sk = mesh.skeleton, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, idx = g.index;
+  const inR = sk.bones.map(bn => { let o = bn; while (o && o.isBone) { if (o.name === root) return 1; o = o.parent; } return 0; });
+  const vin = new Uint8Array(si.count);
+  for (let v = 0; v < si.count; v++) { let best = -1, bw = 0; for (let k = 0; k < 4; k++) { const w = sw.getComponent(v, k); if (w > bw) { bw = w; best = si.getComponent(v, k); } } vin[v] = best >= 0 && inR[best] ? 1 : 0; }
+  const tris = []; if (idx) for (let i = 0; i < idx.count; i += 3) { const a = idx.getX(i), b = idx.getX(i + 1), c = idx.getX(i + 2); if (vin[a] && vin[b] && vin[c]) tris.push(a, b, c); }
+  REG.set(key, tris); return tris;
+}
+// copia a parte já deformada (pose do instante do corte) pra uma malha solta, no espaço de "parent"
+function bake(I, root, parent) {
+  const out = new THREE.Group(); parent.updateWorldMatrix(true, false); _mi.copy(parent.matrixWorld).invert();
+  I.body.traverse(mesh => {
+    if (!mesh.isSkinnedMesh) return; const tris = region(mesh, root); if (!tris.length) return;
+    mesh.updateWorldMatrix(true, false); _m.multiplyMatrices(_mi, mesh.matrixWorld);
+    const P = mesh.geometry.attributes.position, N = mesh.geometry.attributes.normal, U = mesh.geometry.attributes.uv, map = new Map(), pos = [], nor = [], uv = [], ind = [];
+    for (const v of tris) { let j = map.get(v); if (j === undefined) { j = pos.length / 3; map.set(v, j);
+        _a.fromBufferAttribute(P, v); mesh.applyBoneTransform(v, _b.copy(_a)); _c.copy(_a).addScaledVector(_d.fromBufferAttribute(N, v), 2); mesh.applyBoneTransform(v, _c); _c.sub(_b);
+        _b.applyMatrix4(_m); _c.transformDirection(_m); pos.push(_b.x, _b.y, _b.z); nor.push(_c.x, _c.y, _c.z); if (U) uv.push(U.getX(v), U.getY(v)); else uv.push(0, 0); }
+      ind.push(j); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(ind);
+    const m = new THREE.Mesh(g, mesh.material); m.castShadow = true; out.add(m);
+  });
+  parent.add(out); return out;
+}
+// tampa de carne num osso, apontando de "from" pra "to" (no mundo)
+function capOn(bone, at, toward, r) {
+  const c = BLOOD.cap(r); bone.updateWorldMatrix(true, false); _mi.copy(bone.matrixWorld).invert();
+  c.position.copy(at).applyMatrix4(_mi); _e.copy(toward).sub(at).normalize(); bone.getWorldQuaternion(_qp).invert(); _e.applyQuaternion(_qp);
+  c.quaternion.setFromUnitVectors(_Y, _e); c.scale.multiplyScalar(1 / bone.getWorldScale(_f).x); bone.add(c); return c;
+}
+
+/* ---------- começa ---------- */
+function start(I, kind, opt = {}) {
+  kind = RIP[kind] ? kind : 'cabeca';
+  const mon = TOB.monster; mon.updateMatrixWorld(true);
+  const K = { I, kind, t: 0, local: !!opt.local, s0: V(), chest: V(), headW: V(), handW: V(), chestW: V(), ph: Math.random() * 6, cut: false, toss: false, fall: null, lay: false, caps: [], props: [], art: [], conv: 0, convT: 0, poolDone: false, ghost: !I };
+  if (I && I.ready) {
+    if (I.kill) release(I, true);
+    const b = bonesOf(I); I.kill = K; K.b = b;
+    I.body.updateMatrixWorld(true); b.sp2.getWorldPosition(_a); _mi.copy(mon.matrixWorld).invert(); K.s0.copy(_a).applyMatrix4(_mi);
+    K.base = b.list.map(o => o.quaternion.clone()); K.baseP = b.list.map(o => o.position.clone()); K.cr = new Float32Array(24);
+    if (I.gun) I.gun.visible = false; I.fire.visible = false; I.tag.visible = false; I.holder.visible = true;
+    if (I.blood) { const w = kind === 'braco' ? I.blood.shoulderR : I.blood.neck; I.blood.u.uW.value.copy(w); I.blood.u.uR.value = 0; I.blood.u.uR2.value = 0; I.blood.u.uW2.value.copy(I.blood.chest); }
+    LIST.push(K);
+  } else { K.ghost = true; K.s0.set(0, 1.33, 1.3); }
+  if (K.s0.z < .8 || K.s0.z > 1.8 || Math.abs(K.s0.x) > .6) K.s0.set(clamp(K.s0.x, -.4, .4), clamp(K.s0.y, 1, 1.6), clamp(K.s0.z, .9, 1.6));
+  K.s0.y = clamp(K.s0.y, 1, 1.6);
+  MON = K; return K;
+}
+function release(I, quiet) {
+  const K = I && I.kill; if (!K) return;
+  if (!quiet && K.t > T_REL) freeze(K);
+  const i = LIST.indexOf(K); if (i >= 0) LIST.splice(i, 1); if (MON === K) MON = null;
+  for (const e of K.art) BLOOD.stopArtery(e);
+  for (const c of K.caps) c.parent && c.parent.remove(c);
+  K.b.list.forEach((o, j) => { o.scale.setScalar(1); if (K.base) { o.quaternion.copy(K.base[j]); o.position.copy(K.baseP[j]); } });
+  if (I.blood) { I.blood.u.uR.value = 0; I.blood.u.uR2.value = 0; }
+  I.holder.quaternion.identity(); I.kill = null;
+}
+// vira cadáver parado (cópia sem esqueleto vivo), fica no chão um tempo e afunda
+function freeze(K) {
+  const I = K.I; I.holder.updateMatrixWorld(true);
+  const c = SkeletonUtils.clone(I.body); const grp = new THREE.Group(); grp.position.copy(I.holder.position); grp.quaternion.copy(I.holder.quaternion); grp.add(c); scene.add(grp);
+  if (I.blood) { const u = { uW: { value: I.blood.u.uW.value.clone() }, uR: { value: I.blood.u.uR.value }, uW2: { value: I.blood.u.uW2.value.clone() }, uR2: { value: I.blood.u.uR2.value } };
+    c.traverse(o => { if (o.isMesh && o.material && o.material.userData.blood) { const m = o.material.clone(); m.userData.blood = true; AVT.bloodify(m, u); o.material = m; } }); }
+  const c1 = V(), c2 = V(); K.b.sp2.getWorldPosition(c1); K.b.caL.getWorldPosition(c2);
+  CORPSES.push({ g: grp, t: 0, props: K.props.slice(), c1, c2 }); K.props.length = 0;
+  while (CORPSES.length > 6) killCorpse(CORPSES.shift());
+}
+function killCorpse(C) { scene.remove(C.g); C.props.forEach(p => p.o.parent && p.o.parent.remove(p.o)); }
+
+/* ---------- o corte ---------- */
+function cutHead(K, keep) {
+  const I = K.I, b = K.b; b.head.getWorldPosition(_a); b.neck.getWorldPosition(_b); _c.copy(_a).sub(_b).normalize();
+  if (keep) { const claw = TOB.claw('R'); const p = bake(I, 'Bip01_Head', claw); const cp = BLOOD.cap(.062); p.add(cp); claw.updateWorldMatrix(true, false); _mi.copy(claw.matrixWorld).invert(); cp.position.copy(_a).applyMatrix4(_mi);
+    _d.copy(_c).negate(); claw.getWorldQuaternion(_qp).invert(); _d.applyQuaternion(_qp); cp.quaternion.setFromUnitVectors(_Y, _d);
+    K.props.push({ o: p, kind: 'head', v: V(), w: V(), held: true, cap: cp }); K.art.push(BLOOD.artery(cp, _e.set(0, .02, 0), _Y, 2.2, .35)); }
+  b.head.scale.setScalar(1e-4); b.head.updateMatrixWorld(true);
+  const cap = capOn(b.neck, _a, _f.copy(_a).add(_c), .064); K.caps.push(cap);
+  K.art.push(BLOOD.artery(cap, _e.set(0, .03, 0), _Y, 6.5, 1.15));
+  BLOOD.burst(_a, _c, 70, 5.2, .75, .026); BLOOD.burst(_a, _c.clone().negate(), 18, 2, .9, .02);
+  if (I.blood) I.blood.grow = 1;
+}
+function cutArm(K, S) {
+  const I = K.I, b = K.b, ua = b['ua' + S]; ua.getWorldPosition(_a); b['cl' + S].getWorldPosition(_b); _c.copy(_a).sub(_b).normalize();
+  const claw = TOB.claw('R'); const p = bake(I, 'Bip01_' + S + '_UpperArm', claw); const cp = BLOOD.cap(.058); p.add(cp); claw.updateWorldMatrix(true, false); _mi.copy(claw.matrixWorld).invert(); cp.position.copy(_a).applyMatrix4(_mi);
+  _d.copy(_c).negate(); claw.getWorldQuaternion(_qp).invert(); _d.applyQuaternion(_qp); cp.quaternion.setFromUnitVectors(_Y, _d);
+  K.props.push({ o: p, kind: 'arm', v: V(), w: V(), held: true, cap: cp }); K.art.push(BLOOD.artery(cp, _e.set(0, .02, 0), _Y, 2.5, .4));
+  ua.scale.setScalar(1e-4); ua.updateMatrixWorld(true); K.noArm = S;
+  const cap = capOn(b['cl' + S], _a, _f.copy(_a).add(_c), .062); K.caps.push(cap);
+  K.art.push(BLOOD.artery(cap, _e.set(0, .03, 0), _Y, 6, 1));
+  BLOOD.burst(_a, _c, 60, 4.6, .8, .024);
+  if (I.blood) I.blood.grow = 1;
+}
+
+/* ---------- pose: se debatendo, morto pendurado, caído ---------- */
+function frame(I) { I.holder.updateMatrixWorld(true); vF.set(0, 0, -1).applyQuaternion(I.holder.quaternion); vR.set(1, 0, 0).applyQuaternion(I.holder.quaternion); vU.set(0, 1, 0).applyQuaternion(I.holder.quaternion); }
+function poseHeld(K, T, st) {
+  const b = K.b, ph = K.ph, dead = 1 - st, cv = K.conv;
+  rotW(b.sp1, vR, (-.12 - .1 * Math.sin(T * 7.1 + ph)) * st + .15 * dead); rotW(b.sp2, vU, .22 * Math.sin(T * 5.3 + ph) * st);
+  const cr = K.cr; rotW(b.sp1, vU, cr[0] * .12 * cv); rotW(b.sp2, vR, cr[1] * .1 * cv);
+  for (const S of ['L', 'R']) {
+    const s = S === 'L' ? -1 : 1, kp = T * 8.6 + (s > 0 ? 0 : Math.PI) + ph, kick = Math.sin(kp), sw = Math.sin(T * 1.6 + s) * .06;
+    aim(b['th' + S], b['ca' + S], dirOf(_e, vU, vF, vR, -1, (.22 + .45 * kick) * st + (.08 + sw) * dead + cr[2 + (s > 0)] * .4 * cv, s * (.13 + .06 * st)));
+    aim(b['ca' + S], b['ft' + S], dirOf(_e, vU, vF, vR, -1, (-.12 + .5 * Math.sin(kp - 1.2)) * st - .05 * dead + rs() * .3 * cv, s * .04));
+    aim(b['ft' + S], b['to' + S], dirOf(_e, vU, vF, vR, -.85, .4, 0), .8);
+    if (K.noArm === S) continue;
+    const ua = b['ua' + S], fa = b['fa' + S], ha = b['ha' + S];
+    // vivo: mãos nas garras dele, empurrando; morto: braço pendurado balançando
+    dirOf(_e, vF, vU, vR, .72 * st + .1 * dead, (.28 + .25 * Math.sin(T * 9.1 + s)) * st - .95 * dead, s * (.48 * st + .16 * dead) + cr[6 + (s > 0)] * .3 * cv); aim(ua, fa, _e);
+    dirOf(_e, vF, vU, vR, .38 * st + .08 * dead + Math.sin(T * 2.1 + s) * .04 * dead, .72 * st - .95 * dead, (-s * .32 + .18 * Math.sin(T * 11 + s)) * st + s * .06 * dead); aim(fa, ha, _e);
+    aim(ha, b['fi' + S], dirOf(_f, vF, vU, vR, .3 * st, .6 * st - .9 * dead, 0), .6);
+  }
+  if (!K.headGone) { rotW(b.head, vR, -.32 * st + .55 * dead); rotW(b.head, vU, .5 * Math.sin(T * 8.3 + ph) * st + cr[8] * .3 * cv); if (b.jaw) rotW(b.jaw, vR, (.35 + .1 * Math.sin(T * 17)) * st); }
+}
+function poseLying(K, T) {
+  const b = K.b, cv = K.conv, cr = K.cr;
+  for (const S of ['L', 'R']) { const s = S === 'L' ? -1 : 1, o = s > 0 ? 1 : 0;
+    aim(b['th' + S], b['ca' + S], dirOf(_e, vU, vR, vF, -1, s * .14, -.12 + cr[10 + o] * .3 * cv));
+    aim(b['ca' + S], b['ft' + S], dirOf(_e, vU, vR, vF, -1, s * .1, -.05 + cr[12 + o] * .2 * cv));
+    aim(b['ft' + S], b['to' + S], dirOf(_e, vF, vU, vR, .7, -.35, s * .4), .8);
+    if (K.noArm === S) continue;
+    aim(b['ua' + S], b['fa' + S], dirOf(_e, vR, vU, vF, s * .85, .2 + (S === 'L' ? .1 : -.05), -.3 + cr[14 + o] * .3 * cv));
+    aim(b['fa' + S], b['ha' + S], dirOf(_e, vR, vU, vF, s * .5, .6, -.3 + cr[16 + o] * .3 * cv));
+    aim(b['ha' + S], b['fi' + S], dirOf(_e, vR, vU, vF, s * .4, .5, -.5), .6);
+  }
+  if (!K.headGone) rotW(b.head, vF, .75 * (K.ph > 3 ? 1 : -1));
+}
+// põe o peito no ponto pedido (o corpo vem junto)
+function placeChest(K, Pw) { const I = K.I; K.b.sp2.getWorldPosition(_a); I.holder.position.add(_b.subVectors(Pw, _a)); I.holder.updateMatrixWorld(true); }
+
+/* ---------- por quadro ---------- */
+function upd(K, dt) {
+  const I = K.I, b = K.b, mon = TOB.monster, kind = K.kind;
+  K.t += dt; const T = K.t;
+  if (!I.ready || I.dead) return;
+  I.tag.visible = false; if (I.gun) I.gun.visible = false; I.holder.visible = true;
+  // convulsão depois do corte
+  if (K.cut) { K.convT -= dt; if (K.convT <= 0) { K.convT = rnd(.08, .22); K.conv = Math.max(0, 1 - (T - RIP[kind]) / 2.6) * (Math.random() < .5 ? 1 : .3); for (let i = 0; i < K.cr.length; i++) K.cr[i] = rs(); } } else K.conv = 0;
+  K.b.list.forEach((o, j) => { o.quaternion.copy(K.base[j]); o.position.copy(K.baseP[j]); });
+  if (T < T_REL || !K.fall) {
+    // segurado
+    mon.updateMatrixWorld(true);
+    I.holder.quaternion.setFromAxisAngle(_Y, mon.rotation.y); const lean = T > .5 ? .1 + Math.sin(T * 3.3) * .05 : 0; I.holder.quaternion.multiply(_q.setFromAxisAngle(_X, lean));
+    frame(I);
+    const st = K.cut ? 0 : 1;
+    if (T >= .3) poseHeld(K, T, st);
+    chestAt(kind, T, K.s0, K.chest); biteAdj(K, T, K.chest); K.chestW.copy(K.chest).applyMatrix4(mon.matrixWorld);
+    if (T < .3) { K.chestW.copy(I.holder.position); b.sp2.getWorldPosition(_a); K.chestW.copy(_a); } // ainda no chão
+    placeChest(K, K.chestW);
+    // cabeça esticando atrás da garra ('cabeca'), braço puxado ('braco')
+    if (!K.cut && kind === 'cabeca' && T > 1.45) { TOB.clawPt('R', _a); b.head.getWorldPosition(_b); const k = smo(seg(T, 1.45, RIP.cabeca)) * .55; _c.subVectors(_a, _b).multiplyScalar(k).clampLength(0, .14); b.head.parent.updateWorldMatrix(true, false); _mi.copy(b.head.parent.matrixWorld).invert(); _b.add(_c).applyMatrix4(_mi); b.head.position.copy(_b); b.head.updateMatrixWorld(true); }
+    if (!K.cut && kind === 'braco' && T > 1.25) { TOB.clawPt('R', _a); const k = smo(seg(T, 1.25, 1.55)); AVT.ik2(b.uaR, b.faR, b.haR, _b.copy(b.haR.getWorldPosition(_c)).lerp(_a, k), _d.copy(K.chestW).addScaledVector(vU, -1).addScaledVector(vR, .5));
+      if (T > 1.5) { const pk = smo(seg(T, 1.5, RIP.braco)) * .07; b.clR.getWorldPosition(_b); _c.subVectors(_a, _b).normalize().multiplyScalar(pk); _mi.copy(b.clR.parent.matrixWorld).invert(); b.clR.position.add(_c.transformDirection(_mi).multiplyScalar(pk * 100)); b.clR.updateMatrixWorld(true); } }
+    // o corte
+    if (!K.cut && T >= RIP[kind]) {
+      K.cut = true;
+      if (kind === 'come') { cutHead(K, false); K.headGone = true; }
+      else if (kind === 'cabeca') { cutHead(K, true); K.headGone = true; }
+      else cutArm(K, 'R');
+      const sp = AVT.spat3(K.chestW, 60); if (sp) { playSnd('quebra', { vol: 1.5 * sp.att, pan: sp.pan, rate: .75 }); playSnd('sangue', { vol: 1.6 * sp.att, pan: sp.pan, rate: .8 }); playSnd('estalo', { vol: 1.1 * sp.att, pan: sp.pan, rate: .7 }); }
+    }
+    if (!K.cut && Math.random() < dt * 2.2 && T > .5) { b.sp2.getWorldPosition(_a); BLOOD.drop(_a.addScaledVector(vR, rs() * .16), _b.set(rs() * .3, -.2, rs() * .3), .02, 1, .6); } // garras furando o peito
+    if (T > .48 && T - dt <= .48) { const sp = AVT.spat3(K.chestW, 50); if (sp) playSnd('berro', { vol: 1.2 * sp.att, pan: sp.pan, rate: I.type === 3 ? 1.25 : .95 }); b.sp2.getWorldPosition(_a); BLOOD.burst(_a, vF, 10, 1.4, 1, .018); BLOOD.burst(_a, vF.clone().negate(), 6, 1, 1, .016); if (I.blood) I.blood.chestOn = 1; }
+    // solta: cai pra frente do monstro
+    if (T >= T_REL && !K.fall) {
+      I.holder.updateMatrixWorld(true);
+      const fw = _a.set(Math.sin(mon.rotation.y), 0, Math.cos(mon.rotation.y));
+      const lx = I.holder.position.x + fw.x * 1.15, lz = I.holder.position.z + fw.z * 1.15;
+      K.fall = { t: 0, p0: I.holder.position.clone(), q0: I.holder.quaternion.clone(), p1: new THREE.Vector3(lx, Math.max(H(lx, lz), CASA.floorAt(lx, lz), WATER - .25), lz),
+        q1: new THREE.Quaternion().setFromAxisAngle(_Y, mon.rotation.y + rs() * .5).multiply(_q.setFromAxisAngle(_X, Math.PI / 2)), v: 0, land: false };
+    }
+  } else {
+    // caindo e caído
+    const F = K.fall; F.t += dt; const k = Math.min(1, F.t / .62), kk = k * k;
+    I.holder.position.lerpVectors(F.p0, F.p1, k); I.holder.position.y = F.p0.y + (F.p1.y - F.p0.y) * kk + Math.sin(k * Math.PI) * .25;
+    I.holder.quaternion.slerpQuaternions(F.q0, F.q1, Math.min(1, k * 1.25)); if (k >= 1 && F.t < .9) I.holder.quaternion.multiply(_q.setFromAxisAngle(_X, -Math.sin((F.t - .62) / .28 * Math.PI) * .08));
+    frame(I);
+    const lk = smo(Math.min(1, F.t / .5));
+    if (lk < 1) { poseHeld(K, T, 0); } else poseLying(K, T);
+    // no chão: acha a altura do corpo (o ponto mais baixo encostado)
+    if (k >= 1) {
+      if (!F.land) { F.land = true; const sp = AVT.spat3(I.holder.position, 50); if (sp) { playSnd('pancada', { vol: 1.3 * sp.att, pan: sp.pan, rate: .7 }); playSnd('sangue', { vol: .8 * sp.att, pan: sp.pan, rate: .9 }); }
+        b.sp2.getWorldPosition(_a); BLOOD.burst(_a, _Y, 26, 2.2, 1.1, .02); if (H(_a.x, _a.z) < WATER) playSnd('tchibum', { vol: .7 }); }
+      let lo = 1e9; for (const o of [b.pelvis, b.sp2, b.neck, b.thL, b.thR, b.caL, b.caR]) { o.getWorldPosition(_a); lo = Math.min(lo, _a.y - Math.max(H(_a.x, _a.z), CASA.floorAt(_a.x, _a.z), WATER - .25)); }
+      I.holder.position.y -= (lo - .1) * Math.min(1, dt * 12); I.holder.updateMatrixWorld(true);
+      if (!K.poolDone && F.t > .5) { K.poolDone = true; const st = K.caps[0]; if (st) st.getWorldPosition(_a); else b.sp2.getWorldPosition(_a); BLOOD.pool(_a.x, _a.z, 1.25 + Math.random() * .35, 9); BLOOD.splat(_a.x + rs() * .3, _a.z + rs() * .3, .6); }
+    }
+  }
+  // sangue encharcando a roupa, descendo pelo corpo
+  if (I.blood) { const u = I.blood.u; if (I.blood.grow) u.uR.value = Math.min(48, u.uR.value + dt * (u.uR.value < 18 ? 26 : 4.5)); if (I.blood.chestOn) u.uR2.value = Math.min(14, u.uR2.value + dt * 9); }
+  // sombra embaixo do peito
+  b.sp2.getWorldPosition(_a); const gy = Math.max(H(_a.x, _a.z), CASA.floorAt(_a.x, _a.z)); I.sh.position.set(_a.x, gy + .03, _a.z); I.sh.visible = _a.y - gy < 3;
+  if (K.local) { const hs = K.fp || K.headGone ? 1e-4 : 1; if (b.head.scale.x !== hs) { b.head.scale.setScalar(hs); b.head.updateMatrixWorld(true); } }
+  K.b.head.getWorldPosition(K.headW); K.b.haR.getWorldPosition(K.handW);
+}
+// a parte arrancada: fica na garra até ele jogar longe, aí rola e para
+function updProps(dt) {
+  for (const K of LIST) for (const pr of K.props) {
+    if (pr.held && K.toss === false && K.t >= 2.85 && MON === K) { // jogou
+      K.toss = true; pr.held = false; const o = pr.o; o.updateWorldMatrix(true, false); o.matrixWorld.decompose(o.position, o.quaternion, o.scale); scene.add(o);
+      const mon = TOB.monster, ry = mon.rotation.y + 1.2; pr.v.set(Math.sin(ry) * 5.5, 2.4, Math.cos(ry) * 5.5); pr.w.set(rs() * 9, rs() * 9, rs() * 9);
+    }
+  }
+  const all = []; for (const K of LIST) all.push(...K.props); for (const C of CORPSES) all.push(...C.props);
+  for (const pr of all) {
+    if (pr.held || pr.rest) continue; const o = pr.o; pr.v.y -= 9.8 * dt; o.position.addScaledVector(pr.v, dt);
+    _q.setFromEuler(new THREE.Euler(pr.w.x * dt, pr.w.y * dt, pr.w.z * dt)); o.quaternion.premultiply(_q);
+    const gy = Math.max(H(o.position.x, o.position.z), CASA.floorAt(o.position.x, o.position.z), WATER - .3) + .08;
+    if (o.position.y < gy) { o.position.y = gy; if (Math.abs(pr.v.y) > 1.2) { BLOOD.splat(o.position.x, o.position.z, .45); BLOOD.burst(o.position, _Y, 8, 1.2, 1, .016); const sp = AVT.spat3(o.position, 40); if (sp) playSnd('pancada', { vol: .7 * sp.att, pan: sp.pan, rate: 1.2 }); }
+      pr.v.y = -pr.v.y * .25; pr.v.x *= .6; pr.v.z *= .6; pr.w.multiplyScalar(.5); if (pr.v.length() < .3) { pr.rest = true; BLOOD.pool(o.position.x, o.position.z, .55, 6); } }
+  }
+}
+function stamps() {
+  const S = MP.stamps, add = (x, z) => { if (S.length < 4) S.push({ x, z, wx: 0, wz: 1, k: 1 }); };
+  for (const K of LIST) if (K.fall && K.fall.t > .3) { K.b.sp2.getWorldPosition(_a); add(_a.x, _a.z); K.b.caL.getWorldPosition(_a); add(_a.x, _a.z); }
+  for (const C of CORPSES) if (C.t < 150) { add(C.c1.x, C.c1.z); add(C.c2.x, C.c2.z); }
+}
+function update(dt) {
+  for (let i = LIST.length - 1; i >= 0; i--) { const K = LIST[i]; if (K.I.dead) { LIST.splice(i, 1); continue; } upd(K, dt); }
+  if (MON && MON.ghost) { MON.t += dt; if (MON.t > T_END + 1) MON = null; }
+  updProps(dt); stamps();
+  for (let i = CORPSES.length - 1; i >= 0; i--) { const C = CORPSES[i]; C.t += dt; if (C.t > 150) { C.g.position.y -= dt * .05; if (C.t > 162) { killCorpse(C); CORPSES.splice(i, 1); } } }
+}
+
+/* ---------- pro monstro seguir o roteiro (no espaço dele) ---------- */
+const MT = { chest: V(), gL: V(), gR: V(), look: V(), kind: 'cabeca', T: 0, on: false };
+function mon(T) {
+  const K = MON; if (!K) { MT.on = false; return MT; }
+  const kind = K.kind; MT.on = true; MT.kind = kind; MT.T = T;
+  chestAt(kind, T, K.s0, MT.chest);
+  if (kind === 'come' && !K.ghost && T > 1.85 && T < 2.17) { const mw0 = TOB.monster.matrixWorld; _mi.copy(mw0).invert(); TOB.mouthC(_a).applyMatrix4(_mi); _b.copy(K.headW).applyMatrix4(_mi); _c.copy(K.chestW).applyMatrix4(_mi);
+    K.bite = K.bite || V(); K.bite.copy(_a).sub(_b.sub(_c)); K.bite.z += .02; }
+  biteAdj(K, T, MT.chest);
+  const c = MT.chest; MT.gL.set(c.x - .17, c.y - .03, c.z + .05); MT.gR.set(c.x + .17, c.y - .03, c.z + .05);
+  const mw = TOB.monster.matrixWorld; _mi.copy(mw).invert();
+  if (kind === 'cabeca' && T > 1.2 && T < 2.85) {
+    const head = K.ghost ? _a.set(c.x, c.y + .34, c.z) : _a.copy(K.headW).applyMatrix4(_mi);
+    if (T < RIP.cabeca) { const k = smo(seg(T, 1.2, 1.5)), pk = smo(seg(T, 1.55, RIP.cabeca)); _b.set(c.x + .17, c.y - .03, c.z + .05).lerp(_c.set(head.x + .02, head.y + .07, head.z + .03), k); _b.x += .1 * pk; _b.y += .22 * pk; _b.z += .12 * pk; MT.gR.copy(_b); }
+    else { const k = smo(seg(T, RIP.cabeca, 2.55)), k2 = smo(seg(T, 2.6, 2.85)); MT.gR.set(head.x + .1, head.y + .29, head.z + .12).lerp(_b.set(.22, 2.42, .58), k).lerp(_c.set(.95, 2.3, .2), k2); }
+  }
+  if (kind === 'braco' && T > 1.2 && T < 2.85) {
+    const k = smo(seg(T, 1.2, 1.5)), pk = smo(seg(T, 1.5, RIP.braco)), k3 = smo(seg(T, RIP.braco, 2.5)), k4 = smo(seg(T, 2.6, 2.85));
+    MT.gR.set(c.x + .17, c.y - .03, c.z + .05).lerp(_b.set(c.x + .52, c.y - .05, c.z + .08), k).lerp(_c.set(c.x + .95, c.y + .18, c.z - .12), pk).lerp(_c.set(.3, 2.45, .55), k3).lerp(_c.set(.95, 2.3, .2), k4);
+  }
+  if (T >= T_REL) { const k = smo(seg(T, T_REL, T_REL + .3)); MT.gL.lerp(_a.set(c.x - .3, c.y - .55, c.z + .45), k); MT.gR.lerp(_a.set(c.x + .3, c.y - .55, c.z + .45), k); }
+  // pra onde ele olha: a cabeça da pessoa (ou o que tá na mão)
+  if (!K.ghost && !K.headGone) MT.look.copy(K.headW); else MT.look.set(c.x, c.y + .34, c.z).applyMatrix4(mw);
+  if (kind !== 'come' && K.cut && T > RIP[kind] + .2 && T < 2.85) TOB.clawPt('R', MT.look);
+  if (T >= T_REL && K.fall && !K.ghost) K.b.sp2.getWorldPosition(MT.look);
+  return MT;
+}
+// quem morreu: eu (câmera da morte) ou outro jogador (corpo dele)
+function onMonsterKill(id, kind) {
+  if (id === TOB.MPX.me || id === 'me') { const I = GAME.av && GAME.av.ready ? GAME.av : null;
+    if (I) { const S = { x: P.x, y: (P.camY || 0) + (P.yOff || 0), z: P.z, yaw: P.yaw, pitch: 0, vx: 0, vz: 0, gun: false, swim: false, dead: false }; for (let i = 0; i < 4; i++) AVT.update(I, S, 1 / 30); }
+    const K = start(I, kind, { local: true }); GAME.kill = K; return; }
+  const I = MP.avatarOf(id); start(I && I.ready ? I : null, kind);
+}
+TOB.onKill = onMonsterKill;
+if (TEST) window.__kill = () => LIST.map(K => ({ kind: K.kind, t: +K.t.toFixed(2), cut: K.cut, fall: !!K.fall, props: K.props.length }));
+return { start, release, update, mon, onMonsterKill, get active() { return LIST.length; }, T_REL, T_END, RIP, chestAt };
 })();
 /* =========================================================
    MULTIJOGADOR: todo mundo no mesmo pasto, cada um com o corpo.
@@ -4591,7 +5294,7 @@ function presence(id, m, retained) {
 function left(id) {
   const p = PEERS.get(id); if (!p) return;
   if (p.pl && on && !fin) feed(`${p.n || 'Alguém'} saiu do pasto`);
-  if (p.av) AVT.dispose(p.av); PEERS.delete(id);
+  if (p.av) { KILL.release(p.av, true); AVT.dispose(p.av); } PEERS.delete(id);
   if (hostId === id) hostId = null;
 }
 function onState(m) {
@@ -4761,6 +5464,7 @@ function update(dt) {
     const show = inGame(p) && !(fin);
     if (show && !p.av) p.av = AVT.create(p.c, p.n || '…');
     if (!p.av) continue;
+    if (p.av.kill) { if (p.av.kill.t > 2.5 && fresh(p) && !(p.f & (F.DEAD | F.DOWN))) { KILL.release(p.av); p.buf.length = 0; p.off = null; } else continue; } // morrendo / cadáver
     const S = show ? interp(p, t) : null;
     if (!S) { hideAv(p.av); continue; }
     AVT.update(p.av, S, dt);
@@ -4837,7 +5541,8 @@ let hidT = 0; document.addEventListener('visibilitychange', () => {
 { const go = $('go').onclick; $('go').onclick = e => { enter(); go(e); started(); }; }
 if (TEST) window.__mp = () => ({ id: NET.id, on, fin, amHost, hostId, mode: TOB.MPX.mode, W: { ...W }, notes: GAME.notes, finalOn: !!GAME.finalOn, finalT: +(GAME.finalT || 0).toFixed(1), st: GAME.st, online: NET.online,
   peers: [...PEERS.values()].map(p => ({ id: p.id, n: p.n, c: p.c, pl: p.pl, f: p.f, fresh: fresh(p), h: p.h, av: !!(p.av && p.av.ready), x: p.cur ? r2(p.cur.x) : null, z: p.cur ? r2(p.cur.z) : null })) });
-return { get on() { return on && !OFF; }, others, active, update, post, push, note, shot, stamps, feed, get host() { return amHost; } };
+function avatarOf(id) { const p = PEERS.get(id); return p && p.av; }
+return { me, avatarOf, get on() { return on && !OFF; }, others, active, update, post, push, note, shot, stamps, feed, get host() { return amHost; } };
 })();
 
 /* ---------- laço ---------- */
@@ -4846,7 +5551,8 @@ const timers = []; function later(s, fn) { timers.push({ t: s, fn }); }
 function step(dt, render = true) {
   clockT += dt; for (let i = timers.length - 1; i >= 0; i--) { timers[i].t -= dt; if (timers[i].t <= 0) { const f = timers[i].fn; timers.splice(i, 1); f(); } }
   updatePlayer(dt); camera.updateMatrixWorld(); updateWeather(dt); updateTreeLOD(false); MP.update(dt);
-  if (MP.on) TOB.update(dt); else if (GAME.st !== 'lendo' && GAME.st !== 'morto') TOB.update(dt * GAME.slow);
+  const md = MP.on ? dt : dt * GAME.slow; if (MP.on || (GAME.st !== 'lendo' && GAME.st !== 'morto')) TOB.update(md);
+  KILL.update(md); BLOOD.update(md);
   gameUpdate(dt); camera.updateMatrixWorld(); if (GUN) GUN.update(dt); MP.post(dt);
   skyBolts.forEach(b => b.update(dt)); sky.position.copy(camera.position); TR.acc += dt;
   CASA.update(dt); LAMP_L.forEach((pl, i) => { const f = 1 + Math.sin(clockT * 13.1 + i) * .06 + Math.sin(clockT * 7.3) * .08 + (R() < .04 ? -.25 : 0); pl.intensity = 6 * f; CASA.LAMPS[i].mat.emissiveIntensity = 2.4 * f; });
@@ -4855,6 +5561,7 @@ function step(dt, render = true) {
   updateTrample(TR.acc); TR.acc = 0;
   renderReflection();
   fxPass.uniforms.uTime.value = clockT; fxPass.uniforms.uAsp.value = innerWidth / innerHeight; fxPass.uniforms.uFlash.value = WX.flash; fxPass.uniforms.uGlitch.value = Math.min(1, GAME.glitch || 0);
+  if (TEST && window.__camO) { const o = window.__camO; camera.position.set(...o.p); camera.lookAt(...o.t); camera.fov = o.fov || 50; camera.updateProjectionMatrix(); camera.updateMatrixWorld(); }
   if (GUN) GUN.preRender();
   composer.render();
 }
