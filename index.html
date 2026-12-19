@@ -119,6 +119,28 @@ body.playing #plist{display:flex}body.dead #plist{opacity:.3}
 #plist .pr.me i{background:#ffd6a0;box-shadow:0 0 7px rgba(255,214,160,.9)}
 #plist .pr.dead{opacity:.55}#plist .pr.dead i{background:#c0202c;box-shadow:0 0 7px rgba(200,20,40,.9)}
 #plist .pr em{font-style:normal;color:#e8505a;letter-spacing:.08em;font-size:9px}#plist .pr.dead em{color:#c9c2b4;letter-spacing:.2em}
+
+#intro .vozb{margin:2px auto 0;font-size:10px;letter-spacing:.2em;padding:8px 15px;background:rgba(70,10,14,.42);border-color:rgba(255,150,140,.32)}
+#voz{position:fixed;inset:0;z-index:26;display:none;align-items:center;justify-content:center;background:rgba(6,8,10,.78);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+#voz.on{display:flex}
+#voz .vb{width:min(720px,94vw);height:min(92vh,560px);box-sizing:border-box;display:flex;flex-direction:column;gap:8px;padding:12px 14px;border-radius:18px;background:linear-gradient(180deg,rgba(20,14,16,.86),rgba(10,10,13,.92));border:1px solid rgba(255,170,160,.16)}
+#voz .vh{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+#voz .vh h2{margin:0;font:italic 500 28px/1 'Cormorant Garamond',serif;color:#ead6d0}
+#voz .vh span{font-size:9.5px;letter-spacing:.24em;opacity:.6}
+#vmsg{font-size:10px;letter-spacing:.2em;min-height:14px;color:#f0c9c2}
+#vlist{flex:1;overflow-y:auto;touch-action:pan-y;-webkit-overflow-scrolling:touch;padding-right:4px}
+#voz .vg{font-size:9px;letter-spacing:.32em;opacity:.5;margin:10px 2px 4px}
+#voz .vr{display:flex;align-items:center;gap:8px;padding:5px 6px;border-radius:12px;border:1px solid transparent}
+#voz .vr.ok{background:rgba(120,30,26,.18);border-color:rgba(255,150,140,.14)}
+#voz .vr.rec{background:rgba(170,20,24,.35);border-color:rgba(255,110,110,.5)}
+#voz .vx{flex:1;min-width:0;font:italic 500 19px/1.15 'Cormorant Garamond',serif;color:#efe2de}
+#voz .vst{display:block;font:600 8.5px Inter,sans-serif;font-style:normal;letter-spacing:.22em;opacity:.5;margin-top:2px}
+#voz .vr.ok .vst{opacity:.85;color:#ffb3a8}
+#voz .vbt{width:40px;height:40px;padding:0;flex:0 0 auto;font-size:14px;letter-spacing:0}
+#voz .vrec{color:#ff5b5b;font-size:18px}
+#voz .vr.rec .vrec{background:#ff4d4d;color:#fff;border-color:transparent}
+#voz .vdel{opacity:.55}
+#voz .vf{display:flex;gap:8px;flex-wrap:wrap}#voz .vf .btn{flex:1;font-size:10.5px;padding:10px 8px}
 </style>
 </head>
 <body>
@@ -146,6 +168,7 @@ body.playing #plist{display:flex}body.dead #plist{opacity:.3}
     <div class="sub">TEM ALGUÉM NO PASTO</div>
     <div class="rules">ACHEM OS 5 BILHETES · ELE OUVE OS PASSOS E SEGUE O RASTRO NO CAPIM<br>NO CLARÃO DO RAIO, FICA PARADO · QUANDO TROVEJAR, CORRE · DESVIA DO QUE ELE ARREMESSA</div>
     <div class="qrow"><button class="btn" data-q="baixo">BAIXO</button><button class="btn" data-q="alto">ALTO</button><button class="btn" data-q="ultra">ULTRA</button></div>
+    <button id="vozb" class="btn vozb">🎙 GRAVAR A VOZ DO TOBIAS</button>
     <div class="tip">USE FONE · JOYSTICK NA ESQUERDA · OLHAR NA DIREITA</div>
   </div>
   <div class="lob">
@@ -158,6 +181,7 @@ body.playing #plist{display:flex}body.dead #plist{opacity:.3}
   </div>
 </div></div>
 <div id="feed"></div><div id="plist"></div>
+<div id="voz" class="ui"><div class="vb"><div class="vh"><h2>A voz do Tobias</h2><span>GRAVA CADA FALA · ELA ENTRA NO JOGO COM EFEITO E A MESMA LEGENDA</span></div><div id="vmsg"></div><div id="vlist"></div><div class="vf"><button id="vfx" class="btn">EFEITO: MONSTRO</button><button id="vexp" class="btn">BAIXAR</button><button id="vclose" class="btn">FECHAR</button></div></div></div>
 <div id="rot">vira o celular ↻</div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 <script type="module">
@@ -1551,13 +1575,13 @@ async function loadSounds() {
   if (AC.state !== 'running') AC.resume().catch(() => {});
   const first = ['chuva', 'ambiente', 'trovao', 'rajada', 'pisada'];
   for (const k of [...first, ...Object.keys(SONS).filter(k => !first.includes(k))]) {
-    const l = (await Promise.all(SONS[k].map(decodeOne))).filter(Boolean); if (l.length) BUF[k] = l;
+    const l = (await Promise.all(SONS[k].map(decodeOne))).filter(Boolean); if (l.length) { BUF[k] = l; try { VOZ.loaded(k); } catch (e) {} }
     if (k === 'chuva' && BUF.chuva) { RAIN_F = AC.createBiquadFilter(); RAIN_F.type = 'lowpass'; RAIN_F.frequency.value = 18000; RAIN_G = loopSnd(BUF.chuva[0], .35, RAIN_F); }
     if (k === 'ambiente' && BUF.ambiente) WIND_G = loopSnd(BUF.ambiente[0], .09);
   }
 }
 function startAudio() {
-  if (!started) { started = true; loadSounds().catch(() => {}); }
+  if (!started) { started = true; loadSounds().then(() => { try { VOZ.init(); } catch (e) {} }).catch(() => {}); }
   if (AC && AC.state !== 'running') AC.resume().catch(() => {});
 }
 for (const ev of ['pointerup', 'touchend', 'click', 'keydown']) addEventListener(ev, startAudio, { capture: true, passive: true });
@@ -4047,7 +4071,7 @@ function catchCam(dt) {
   const T = GAME.deadT, K = GAME.kill, body = K && !K.ghost && K.I && K.I.ready;
   TOB.head(_gv); TOB.fwd(_gf);
   if (body && T >= 1.05) { K.fp = false; deathCam(dt, T, K);
-    if (T > 4.9) GAME.blk = Math.min(1, GAME.blk + dt * 1.6); if (T > 3.4 && !GAME.tin) { GAME.tin = true; tinnitus(); }
+    if (T > 4.9) GAME.blk = Math.min(1, GAME.blk + dt * 1.6); else GAME.blk = Math.max(0, GAME.blk - dt * 4.5); // depois do piscar do corte, a tela clareia: a morte é pra ser vista if (T > 3.4 && !GAME.tin) { GAME.tin = true; tinnitus(); }
     if (T > 5.6) { GAME.st = 'morto'; GAME.slow = 1; $('deadN').textContent = `${GAME.notes} de 5 bilhetes`; $('dead').classList.add('on'); }
     return; }
   let fov = FOV0, roll = 0, shk = 0;
@@ -5870,6 +5894,172 @@ if (TEST) {
   window.__info = () => ({ cam: camera.position.toArray().map(v => +v.toFixed(2)), trees: trees.length, dips: dips.length, flash: +WX.flash.toFixed(2) });
   step(1 / 60);
 } else loop();
+
+/* =========================================================
+   A VOZ DO TOBIAS — grava as falas do monstro no próprio celular.
+   Cada fala gravada fica guardada no aparelho (IndexedDB) e entra no lugar da voz de máquina,
+   com efeito de monstro (mais grossa, rasgada e dobrada). A legenda continua a mesma.
+   BAIXAR gera o voz.json; posto em assets/voz/voz.json, todo mundo que abre o link ouve essa voz.
+   Se qualquer coisa daqui falhar, o jogo segue com a voz de sempre.
+   ========================================================= */
+const VOZ = (() => {
+  const API = { buf: {}, orig: {}, noref: {}, init() {}, loaded() {} };
+  try {
+    const FALAS = [
+      ['SUSSURROS DE LONGE', [['v_sus0', 'Pai...'], ['v_sus1', 'Pai... cadê você?'], ['v_sus2', 'Eu tô te ouvindo.'], ['v_sus3', 'Eu sinto o teu cheiro.'], ['v_sus4', 'Tá doendo...'], ['v_sus5', 'Me ajuda a encaixar.'], ['v_sus6', 'Enquanto chover... eu tô aqui.'], ['v_sus7', 'Meu nome é Tobias.'], ['v_sus8', 'Você pisou no meu capim.']]],
+      ['PERTO DE VOCÊ', [['v_dem0', 'Vem cá...'], ['v_dem1', 'Fica parado...'], ['v_dem2', 'Ninguém sai daqui.'], ['v_dem3', 'Eu tô bem atrás de você.']]],
+      ['QUANDO TE ACHA', [['v_gri0', 'Achei você!'], ['v_gri1', 'Não corre!'], ['v_gri2', 'Vem cá!'], ['v_gri3', 'Volta aqui!']]],
+      ['ARREMESSANDO O CORPO', [['v_joga0', 'Pega!'], ['v_joga1', 'Toma!'], ['v_joga2', 'Segura!']]],
+      ['QUANDO TE PEGA', [['v_pega0', 'Agora você é meu.'], ['v_pega1', 'Encaixa...']]],
+      ['QUANDO LEVA TIRO', [['v_dor0', 'Tá doendo!'], ['v_dor1', 'Pai, para!']]],
+      ['SONS SEM FALA', [['grito', '(grito quando te vê)'], ['berro', '(berro de longe)'], ['risada', '(risada)'], ['rosnado', '(rosnado)']]],
+    ];
+    const ALL = FALAS.flatMap(g => g[1]), TXT = Object.fromEntries(ALL);
+    let fx = store.get('pst_vozfx') || 'monstro';
+    const mine = {}, pack = {}; let packFx = 'monstro', inited = false, recK = null;
+
+    /* ---------- guardar no aparelho ---------- */
+    let dbp = null;
+    const db = () => dbp || (dbp = new Promise((res, rej) => { const r = indexedDB.open('pastagem-voz', 1); r.onupgradeneeded = () => r.result.createObjectStore('g'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }));
+    const tx = (mode, fn) => db().then(d => new Promise((res, rej) => { const t = d.transaction('g', mode), rq = fn(t.objectStore('g')); t.oncomplete = () => res(rq && rq.result); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error); }));
+    const dbPut = (k, v) => tx('readwrite', s => s.put(v, k)), dbDel = k => tx('readwrite', s => s.delete(k));
+    const dbAll = async () => { const ks = await tx('readonly', s => s.getAllKeys()), vs = await tx('readonly', s => s.getAll()); const o = {}; (ks || []).forEach((k, i) => o[k] = vs[i]); return o; };
+
+    /* ---------- áudio: limpa, põe o efeito e iguala o volume ao da voz antiga ---------- */
+    const decode = ab => new Promise((res, rej) => { try { const p = AC.decodeAudioData(ab, res, rej); if (p && p.catch) p.catch(rej); } catch (e) { rej(e); } });
+    function mono(b) { const n = b.length, o = new Float32Array(n), C = b.numberOfChannels; for (let c = 0; c < C; c++) { const d = b.getChannelData(c); for (let i = 0; i < n; i++) o[i] += d[i] / C; } return o; }
+    function trim(x, sr, pre = .04, post = .14) {
+      let pk = 0; for (let i = 0; i < x.length; i++) pk = Math.max(pk, Math.abs(x[i])); if (pk < 2e-3) return null;
+      const th = pk * .07; let a = 0, z = x.length - 1; while (a < z && Math.abs(x[a]) < th) a++; while (z > a && Math.abs(x[z]) < th) z--;
+      a = Math.max(0, a - ((sr * pre) | 0)); z = Math.min(x.length, z + ((sr * post) | 0));
+      const y = x.slice(a, z), f = Math.min(y.length >> 2, (sr * .012) | 0); for (let i = 0; i < f; i++) { y[i] *= i / f; y[y.length - 1 - i] *= i / f; }
+      return y.length > sr * .08 ? y : null;
+    }
+    async function monstro(x, sr) {
+      const len = Math.ceil(x.length / .68) + ((sr * .35) | 0), oc = new OfflineAudioContext(1, len, sr), b = oc.createBuffer(1, x.length, sr);
+      b.copyToChannel(x, 0);
+      const out = oc.createGain(), hp = oc.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 65; out.connect(hp); hp.connect(oc.destination);
+      const curve = k => { const c = new Float32Array(1024); for (let i = 0; i < 1024; i++) { const v = i / 511.5 - 1; c[i] = Math.tanh(v * k) / Math.tanh(k); } return c; };
+      const layer = (rate, vol, lp, dist, at = 0) => { const s = oc.createBufferSource(); s.buffer = b; s.playbackRate.value = rate; let n = s;
+        if (dist) { const w = oc.createWaveShaper(); w.curve = curve(dist); w.oversample = '2x'; n.connect(w); n = w; }
+        const f = oc.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = lp; n.connect(f); const g = oc.createGain(); g.gain.value = vol; f.connect(g); g.connect(out); s.start(at); };
+      layer(.8, .8, 4600, 2.4);            // a voz: mais grossa, devagar e rasgada
+      layer(.68, .34, 1400, 3.6);          // garganta: um fundo bem grave que vem arrastando atrás
+      layer(.812, .24, 2800, 0, .03);      // uma segunda voz colada e desafinada
+      return (await oc.startRendering()).getChannelData(0);
+    }
+    function natural(x) { const y = new Float32Array(x.length); let p = 0; for (let i = 0; i < x.length; i++) { p += (x[i] - p) * .55; y[i] = p; } return y; } // só tira o chiado mais fino
+    const rms = x => { let s = 0; for (let i = 0; i < x.length; i++) s += x[i] * x[i]; return Math.sqrt(s / Math.max(1, x.length)); };
+    async function build(k, blob, mode) {
+      if (!AC) return false;
+      const sr = AC.sampleRate, raw = trim(mono(await decode(await blob.arrayBuffer())), sr); if (!raw) return false;
+      let y = mode === 'natural' ? natural(raw) : await monstro(raw, sr); y = trim(y, sr, .01, .2) || y;
+      let pk = 0; for (let i = 0; i < y.length; i++) pk = Math.max(pk, Math.abs(y[i]));
+      const o = API.orig[k] && API.orig[k][0], tgt = o ? rms(mono(o)) : 0, r = rms(y);
+      let g = tgt && r ? tgt / r : .9 / pk; g = Math.min(g, .97 / pk);
+      for (let i = 0; i < y.length; i++) y[i] *= g;
+      const ab = AC.createBuffer(1, y.length, sr); ab.copyToChannel(y, 0);
+      API.buf[k] = ab; API.noref[k] = !o; BUF[k] = [ab]; return true;
+    }
+    function drop(k) { delete API.buf[k]; if (API.orig[k]) BUF[k] = API.orig[k]; else delete BUF[k]; }
+    async function refresh(k) { // a gravação do aparelho vale mais que a do pacote; sem nenhuma, volta a voz antiga
+      try { if (mine[k]) { if (await build(k, mine[k], fx)) return; } if (pack[k] && await build(k, pack[k], packFx)) return; } catch (e) {}
+      drop(k);
+    }
+    async function loadPack() {
+      for (const u of ['assets/voz/voz.json', ASSET_WEB + 'voz/voz.json']) {
+        try { const r = await fetch(u, { cache: 'no-cache' }); if (!r.ok) continue; const j = await r.json(); packFx = j.efeito === 'natural' ? 'natural' : 'monstro';
+          for (const [k, d] of Object.entries(j.falas || {})) if (TXT[k] && typeof d === 'string' && d.startsWith('data:audio/')) pack[k] = await (await fetch(d)).blob();
+          return; } catch (e) {}
+      }
+    }
+    API.init = async () => { // roda quando os sons do jogo terminam de carregar
+      if (inited) return; inited = true;
+      try { const all = await dbAll(); for (const [k, v] of Object.entries(all)) if (TXT[k] && v && v.blob) mine[k] = v.blob; } catch (e) {}
+      try { await loadPack(); } catch (e) {}
+      for (const [k] of ALL) if (mine[k] || pack[k]) await refresh(k);
+      ui();
+    };
+    API.loaded = k => { // um som do jogo acabou de carregar: guarda o original e, se tiver gravação, põe ela de volta
+      API.orig[k] = BUF[k];
+      if (API.buf[k]) { BUF[k] = [API.buf[k]]; if (API.noref[k]) refresh(k); }
+    };
+
+    /* ---------- gravar ---------- */
+    let stream = null, rec = null, chunks = [], stopT = 0, t0 = 0, tick = 0;
+    const msg = t => { $('vmsg').innerHTML = t; };
+    const count = () => `<b>${ALL.filter(([k]) => mine[k]).length} DE ${ALL.length} GRAVADAS</b>`;
+    async function recStart(k) {
+      if (recK) { recStop(); return; }
+      startAudio();
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) { msg('ESSE NAVEGADOR NÃO DEIXA GRAVAR · ABRE O JOGO NO CHROME, PELO LINK'); return; }
+      try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: true, channelCount: 1 } }); }
+      catch (e) { msg('O JOGO PRECISA DO MICROFONE · TOCA NO CADEADO DO LADO DO ENDEREÇO E LIBERA'); return; }
+      const mt = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'].find(t => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || '';
+      try { rec = mt ? new MediaRecorder(stream, { mimeType: mt }) : new MediaRecorder(stream); } catch (e) { stream.getTracks().forEach(t => t.stop()); msg('NÃO CONSEGUI ABRIR O MICROFONE · TENTA DE NOVO'); return; }
+      chunks = []; recK = k; rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+      rec.onstop = () => saved(k, new Blob(chunks, { type: rec.mimeType || mt || 'audio/webm' }));
+      if (MASTER) MASTER.gain.value = 0; // a chuva do jogo não vaza pro microfone
+      rec.start(); t0 = performance.now(); stopT = setTimeout(recStop, 8000);
+      clearInterval(tick); tick = setInterval(() => msg(`GRAVANDO · ${((performance.now() - t0) / 1000).toFixed(1)} s · TOCA DE NOVO PRA PARAR`), 100);
+      ui();
+    }
+    function recStop() { clearTimeout(stopT); clearInterval(tick); try { if (rec && rec.state !== 'inactive') rec.stop(); } catch (e) {} }
+    async function saved(k, blob) {
+      if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; recK = null;
+      if (MASTER) MASTER.gain.value = muted ? 0 : 1;
+      msg('ARRUMANDO A VOZ…'); ui();
+      let ok = false; try { if (!AC) startAudio(); mine[k] = blob; ok = await build(k, blob, fx); } catch (e) { ok = false; }
+      if (!ok) { delete mine[k]; await refresh(k); msg('NÃO PEGOU NADA · CHEGA MAIS PERTO DO MICROFONE E FALA MAIS ALTO'); ui(); return; }
+      try { await dbPut(k, { blob, t: Date.now() }); } catch (e) {}
+      ui(); msg(`GRAVADA · ${count()}`); ouvir(k);
+    }
+    function ouvir(k) { startAudio(); if (!AC || !BUF[k]) { msg('O SOM AINDA TÁ CARREGANDO · ESPERA UM POUQUINHO'); return; } if (MASTER && !muted) MASTER.gain.value = 1; playSnd(k, { vol: 1.3 }); }
+    async function apagar(k) { delete mine[k]; try { await dbDel(k); } catch (e) {} await refresh(k); ui(); msg(`APAGADA · VOLTOU A VOZ ANTIGA · ${count()}`); }
+    async function trocaFx() {
+      fx = fx === 'monstro' ? 'natural' : 'monstro'; store.set('pst_vozfx', fx); ui(); msg('TROCANDO O EFEITO…');
+      for (const [k] of ALL) if (mine[k]) await refresh(k);
+      msg(fx === 'monstro' ? 'EFEITO DE MONSTRO LIGADO' : 'VOZ NATURAL, SÓ LIMPA');
+    }
+    const asData = b => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(b); });
+    async function baixar() {
+      const ks = ALL.map(a => a[0]).filter(k => mine[k]); if (!ks.length) { msg('GRAVA PELO MENOS UMA FALA ANTES'); return; }
+      const falas = {}; for (const k of ks) falas[k] = await asData(mine[k]);
+      const url = URL.createObjectURL(new Blob([JSON.stringify({ jogo: 'pastagem', efeito: fx, falas })], { type: 'application/json' }));
+      const a = document.createElement('a'); a.href = url; a.download = 'voz.json'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 20000);
+      msg('BAIXEI O VOZ.JSON · MANDA ELE PRO CLAUDE PRA TODO MUNDO OUVIR A TUA VOZ NO ONLINE');
+    }
+
+    /* ---------- tela ---------- */
+    const list = $('vlist');
+    for (const [g, ls] of FALAS) {
+      const h = document.createElement('div'); h.className = 'vg'; h.textContent = g; list.appendChild(h);
+      for (const [k, t] of ls) {
+        const r = document.createElement('div'); r.className = 'vr'; r.dataset.k = k;
+        r.innerHTML = `<button class="btn vbt vrec" aria-label="gravar">●</button><div class="vx"></div><button class="btn vbt vply" aria-label="ouvir">▶</button><button class="btn vbt vdel" aria-label="apagar">✕</button>`;
+        r.querySelector('.vx').innerHTML = `${t}<span class="vst"></span>`;
+        r.querySelector('.vrec').onclick = e => { e.stopPropagation(); recStart(k); };
+        r.querySelector('.vply').onclick = e => { e.stopPropagation(); if (!recK) ouvir(k); };
+        r.querySelector('.vdel').onclick = e => { e.stopPropagation(); if (!recK) apagar(k); };
+        list.appendChild(r);
+      }
+    }
+    function ui() {
+      list.querySelectorAll('.vr').forEach(r => { const k = r.dataset.k, m = !!mine[k];
+        r.classList.toggle('ok', m); r.classList.toggle('rec', recK === k);
+        r.querySelector('.vrec').textContent = recK === k ? '■' : '●';
+        r.querySelector('.vst').textContent = recK === k ? 'GRAVANDO…' : m ? 'TUA VOZ' : pack[k] ? 'VOZ DO GRUPO' : 'VOZ DE MÁQUINA'; });
+      $('vfx').textContent = 'EFEITO: ' + (fx === 'monstro' ? 'MONSTRO' : 'NATURAL');
+    }
+    $('vozb').onclick = e => { e.stopPropagation(); startAudio(); $('voz').classList.add('on'); ui(); msg(`TOCA NO ● PRA GRAVAR E DE NOVO PRA PARAR · FALA PERTO DO MICROFONE · ${count()}`); };
+    $('vclose').onclick = e => { e.stopPropagation(); recStop(); $('voz').classList.remove('on'); };
+    $('vfx').onclick = e => { e.stopPropagation(); if (!recK) trocaFx(); };
+    $('vexp').onclick = e => { e.stopPropagation(); if (!recK) baixar(); };
+    ui();
+  } catch (e) { console.warn('voz do Tobias desligada:', e); const b = document.getElementById('vozb'); if (b) b.style.display = 'none'; }
+  return API;
+})();
+
 
 </script>
 </body>
